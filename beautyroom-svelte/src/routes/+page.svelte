@@ -1,17 +1,17 @@
 <script lang="ts">
-  import Navbar from '$lib/components/Navbar.svelte';
-  import Hero from '$lib/components/Hero.svelte';
-  import About from '$lib/components/About.svelte';
-  import Services from '$lib/components/Services.svelte';
-  import Gallery from '$lib/components/Gallery.svelte';
-  import Faq from '$lib/components/Faq.svelte';
-  import Contact from '$lib/components/Contact.svelte';
-  import BookingModal from '$lib/components/BookingModal.svelte';
+  import Navbar from "$lib/components/Navbar.svelte";
+  import Hero from "$lib/components/Hero.svelte";
+  import About from "$lib/components/About.svelte";
+  import Services from "$lib/components/Services.svelte";
+  import Gallery from "$lib/components/Gallery.svelte";
+  import Faq from "$lib/components/Faq.svelte";
+  import Contact from "$lib/components/Contact.svelte";
+  import BookingModal from "$lib/components/BookingModal.svelte";
 
   let isBookingOpen = $state(false);
-  let activeServiceId = $state('');
+  let activeServiceId = $state("");
 
-  function openBooking(serviceId: string = '') {
+  function openBooking(serviceId: string = "") {
     activeServiceId = serviceId;
     isBookingOpen = true;
   }
@@ -32,7 +32,10 @@
   <Contact onOpenBooking={openBooking} />
 </main>
 
-<BookingModal bind:isOpen={isBookingOpen} bind:selectedServiceId={activeServiceId} />
+<BookingModal
+  bind:isOpen={isBookingOpen}
+  bind:selectedServiceId={activeServiceId}
+/>
 
 <!-- Botão Flutuante do WhatsApp -->
 <a

@@ -134,7 +134,7 @@ function doPost(e) {
 
     try {
       event.setColor("5");
-    } catch (cErr) {}
+    } catch (cErr) { }
 
     return createJsonResponse({
       status: "success",
