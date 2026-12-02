@@ -11,24 +11,33 @@
   } from 'lucide-svelte';
   import { page } from '$app/state';
   import { SERVICES } from '$lib/config';
+  import { resolveValidServiceIds, sanitizeText } from '$lib/security';
 
-  // Obtém os parâmetros da URL
-  let bookingId = $derived(page.params.id);
-  let serviceParam = $derived(page.url.searchParams.get('servico') || 'cilios-tradicionais');
-  let clientName = $derived(page.url.searchParams.get('cliente') || 'Cliente');
-  let dateParam = $derived(page.url.searchParams.get('data') || 'Data a confirmar');
-  let timeParam = $derived(page.url.searchParams.get('hora') || '14:00');
-  let payMethod = $derived(page.url.searchParams.get('pagamento') || 'PIX');
-
-  // Suporte a múltiplos procedimentos separados por vírgula
-  let servicesList = $derived(
-    serviceParam.split(',').map((id) => SERVICES[id.trim()]).filter(Boolean)
+  // Obtém e valida estritamente os parâmetros da URL contra spoofing/injeção
+  let bookingId = $derived(
+    String(page.params.id || 'BR-000000')
+      .replace(/[^a-zA-Z0-9_-]/g, '')
+      .slice(0, 32) || 'BR-000000'
   );
-  let mainService = $derived(servicesList[0] || SERVICES['cilios-tradicionais']);
+  let serviceParam = $derived(page.url.searchParams.get('servico') || '');
+  let clientName = $derived(sanitizeText(page.url.searchParams.get('cliente'), 60) || 'Cliente');
+  let rawDate = $derived(page.url.searchParams.get('data') || '');
+  let dateParam = $derived(/^\d{2}\/\d{2}\/\d{4}$/.test(rawDate) ? rawDate : 'Data a confirmar');
+  let rawTime = $derived(page.url.searchParams.get('hora') || '');
+  let timeParam = $derived(/^([01]\d|2[0-3]):[0-5]\d$/.test(rawTime) ? rawTime : 'A confirmar');
+  let rawPayMethod = $derived((page.url.searchParams.get('pagamento') || 'pix').toLowerCase());
+  let payMethod = $derived(rawPayMethod === 'card' ? 'CARTÃO' : 'PIX');
+
+  // Suporte a múltiplos procedimentos separados por vírgula (validados na whitelist SERVICES)
+  let servicesList = $derived.by(() => {
+    const validIds = resolveValidServiceIds(serviceParam.split(',').map((s) => s.trim()));
+    if (validIds.length === 0) return [SERVICES['cilios-tradicionais']];
+    return validIds.map((id) => SERVICES[id]);
+  });
   let serviceNames = $derived(servicesList.map((s) => s.name).join(' + '));
   let priceTotal = $derived(servicesList.reduce((acc, s) => acc + s.price, 0));
   let sinalPaid = $derived(servicesList.reduce((acc, s) => acc + s.sinal, 0));
-  let balanceToPay = $derived(priceTotal - sinalPaid);
+  let balanceToPay = $derived(Math.max(0, priceTotal - sinalPaid));
 
   let totalDurationFormatted = $derived.by(() => {
     const totalMin = servicesList.reduce(

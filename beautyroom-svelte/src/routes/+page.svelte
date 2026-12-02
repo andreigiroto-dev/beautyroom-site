@@ -9,9 +9,9 @@
   import BookingModal from '$lib/components/BookingModal.svelte';
 
   let isBookingOpen = $state(false);
-  let activeServiceId = $state('cilios');
+  let activeServiceId = $state('');
 
-  function openBooking(serviceId: string = 'cilios') {
+  function openBooking(serviceId: string = '') {
     activeServiceId = serviceId;
     isBookingOpen = true;
   }

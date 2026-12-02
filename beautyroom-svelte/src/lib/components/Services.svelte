@@ -16,7 +16,7 @@
 
   <div class="service-grid">
     {#each serviceList as service, i}
-      <article class="service-card {service.id === 'cilios' ? 'service-featured' : ''}">
+      <article class="service-card {service.id === 'cilios-tradicionais' ? 'service-featured' : ''}">
         <div class="service-number">0{i + 1}</div>
         <div class="service-symbol">{service.symbol}</div>
         <h3>{service.name}</h3>

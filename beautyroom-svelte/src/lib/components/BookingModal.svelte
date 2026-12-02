@@ -26,29 +26,90 @@
     GOOGLE_CALENDAR_WEBHOOK_URL,
     PIX_CONFIG,
     MP_PUBLIC_KEY,
+    type Service,
   } from "$lib/config";
   import { generatePixPayload } from "$lib/pix";
+  import {
+    isValidCPF,
+    isValidEmail,
+    isValidPhoneBR,
+    sanitizeText,
+  } from "$lib/security";
 
   let {
     isOpen = $bindable(false),
-    selectedServiceId = $bindable("cilios-tradicionais"),
+    selectedServiceId = $bindable(""),
   } = $props<{
     isOpen: boolean;
     selectedServiceId: string;
   }>();
 
-  // Lista de procedimentos selecionados (permite selecionar mais de um)
-  let selectedServiceIds = $state<string[]>([selectedServiceId || "cilios-tradicionais"]);
+  // Lista de procedimentos selecionados (permite marcar e desmarcar qualquer item, inclusive o 1º)
+  let selectedServiceIds = $state<string[]>([]);
+  let stepError = $state<string | null>(null);
+  let wasOpen = false;
+
+  // Sincroniza o estado apenas na transição de abertura/fechamento do modal (sem loop reativo)
+  $effect(() => {
+    if (isOpen && !wasOpen) {
+      wasOpen = true;
+      currentStep = 1;
+      selectedTime = null;
+      calendarSynced = false;
+      stepError = null;
+      cardMessage = null;
+      cardApprovedId = null;
+      clearSensitiveCardFields();
+
+      if (selectedServiceId && Object.prototype.hasOwnProperty.call(SERVICES, selectedServiceId)) {
+        selectedServiceIds = [selectedServiceId];
+        expandedCategory = SERVICES[selectedServiceId].category;
+      } else {
+        selectedServiceIds = [];
+        expandedCategory = null;
+      }
+
+      initFirstAvailableDate();
+      if (typeof document !== "undefined") {
+        document.body.style.overflow = "hidden";
+      }
+    } else if (!isOpen && wasOpen) {
+      wasOpen = false;
+      clearSensitiveCardFields();
+      if (typeof document !== "undefined") {
+        document.body.style.overflow = "";
+      }
+    }
+  });
+
+  function clearSensitiveCardFields() {
+    cardNumber = "";
+    cardholderName = "";
+    cardExp = "";
+    cardCvv = "";
+    installments = "1";
+    installmentOptions = [
+      { installments: 1, recommended_message: "1x (À vista no cartão)" },
+    ];
+  }
+
+  function handleWindowKeydown(e: KeyboardEvent) {
+    if (e.key === "Escape" && isOpen) {
+      closeModal();
+    }
+  }
 
   function toggleServiceSelection(serviceId: string) {
+    if (!Object.prototype.hasOwnProperty.call(SERVICES, serviceId)) return;
+    stepError = null;
     if (selectedServiceIds.includes(serviceId)) {
-      // Desmarca o item clicado
       selectedServiceIds = selectedServiceIds.filter((id) => id !== serviceId);
     } else {
       selectedServiceIds = [...selectedServiceIds, serviceId];
     }
     selectedServiceId = selectedServiceIds[0] || "";
-    selectedTime = null; // Reseta horário para revalidar a nova duração somada
+    selectedTime = null;
+    calendarSynced = false;
   }
 
   // Categoria expandida na Etapa 1 (inicia fechada para mostrar todos os botões flutuantes)
@@ -96,15 +157,27 @@
     "Novembro",
     "Dezembro",
   ];
+  // Ordem para date.getDay() (0 = Dom .. 6 = Sáb)
   const WEEKDAYS_PT = ["Dom", "Seg", "Ter", "Qua", "Qui", "Sex", "Sáb"];
+  // Ordem das colunas do calendário (começa na Segunda-feira, alinhado com adjustedFirstDay)
+  const CALENDAR_WEEKDAYS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+
+  let canGoPrevMonth = $derived.by(() => {
+    const now = new Date();
+    const viewYear = viewDate.getFullYear();
+    const viewMonth = viewDate.getMonth();
+    return (
+      viewYear > now.getFullYear() ||
+      (viewYear === now.getFullYear() && viewMonth > now.getMonth())
+    );
+  });
 
   // Horários dinâmicos conforme o mês escolhido:
-  // Dezembro: das 08h00 às 20h00 (slots até 19h30 para acomodar procedimentos)
-  // Demais meses (Janeiro em diante): das 09h00 às 17h30
+  // Dezembro: das 08h00 às 20h00 (intervalos de 30min)
+  // Demais meses (Janeiro em diante): das 09h00 às 17h30 (intervalos de 30min)
   function getAvailableHoursForDate(date: Date | null): string[] {
     const isDecember = date ? date.getMonth() === 11 : new Date().getMonth() === 11;
     const startHour = isDecember ? 8 : 9;
-    const endHour = isDecember ? 20 : 17; // no padrão regular termina às 17:30
     const endMinutesMax = isDecember ? 20 * 60 : 17 * 60 + 30;
 
     const slots: string[] = [];
@@ -120,7 +193,7 @@
   function getSlotEndTime(startHour: string): string {
     const parts = startHour.split(":");
     const startMin = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
-    const endMin = startMin + totalDurationMinutes;
+    const endMin = startMin + Math.max(totalDurationMinutes, 30);
     const h = Math.floor(endMin / 60);
     const m = endMin % 60;
     return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
@@ -141,7 +214,11 @@
     return { morning, afternoon };
   }
 
-  let bookedSlots = $state<string[]>([]);
+  type LocalBookedEntry =
+    | string
+    | { date: string; startMin: number; endMin: number };
+
+  let bookedSlots = $state<LocalBookedEntry[]>([]);
 
   // Estado do Cartão / Mercado Pago
   let cardNumber = $state("");
@@ -164,11 +241,12 @@
   let isCopied = $state(false);
   let qrLoading = $state(true);
 
-  // Live Google Calendar busy slots
+  // Live Google Calendar busy slots com proteção contra race condition
   let liveBusySlots = $state<
     Array<{ startMinutes: number; endMinutes: number; allDay: boolean }>
   >([]);
   let isFetchingLiveSlots = $state(false);
+  let liveSlotsFetchToken = 0;
 
   async function fetchLiveGoogleSlots(date: Date) {
     const year = date.getFullYear();
@@ -176,33 +254,75 @@
     const day = String(date.getDate()).padStart(2, "0");
     const isoDate = `${year}-${month}-${day}`;
 
+    const requestToken = ++liveSlotsFetchToken;
     isFetchingLiveSlots = true;
+    liveBusySlots = [];
+
     try {
       const res = await fetch(
-        `${GOOGLE_CALENDAR_WEBHOOK_URL}?action=getBusySlots&date=${isoDate}`,
+        `${GOOGLE_CALENDAR_WEBHOOK_URL}?action=getBusySlots&date=${encodeURIComponent(isoDate)}`,
       );
       const data = await res.json();
+      if (requestToken !== liveSlotsFetchToken) return; // Ignora resposta antiga
       if (data && data.status === "success" && Array.isArray(data.busySlots)) {
         liveBusySlots = data.busySlots;
       } else {
         liveBusySlots = [];
       }
-    } catch (e) {
-      liveBusySlots = [];
+    } catch {
+      if (requestToken === liveSlotsFetchToken) {
+        liveBusySlots = [];
+      }
     } finally {
-      isFetchingLiveSlots = false;
+      if (requestToken === liveSlotsFetchToken) {
+        isFetchingLiveSlots = false;
+      }
     }
+  }
+
+  // Verifica se o horário já passou (quando a data selecionada é hoje)
+  function isSlotPastToday(hour: string): boolean {
+    if (!selectedDate) return false;
+    const now = new Date();
+    const isToday =
+      selectedDate.getFullYear() === now.getFullYear() &&
+      selectedDate.getMonth() === now.getMonth() &&
+      selectedDate.getDate() === now.getDate();
+    if (!isToday) return false;
+
+    const parts = hour.split(":");
+    const slotStartMin = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    // Exige antecedência mínima de 30 minutos para o mesmo dia
+    return slotStartMin <= nowMin + 30;
+  }
+
+  // Verifica colisão com reservas locais já salvas no navegador
+  function isSlotLocallyBooked(hour: string, datePrefix: string): boolean {
+    const parts = hour.split(":");
+    const startMin = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+    const endMin = startMin + Math.max(totalDurationMinutes, 30);
+
+    return bookedSlots.some((entry) => {
+      if (typeof entry === "string") {
+        return entry === `${datePrefix}_${hour}`;
+      }
+      if (entry && entry.date === datePrefix) {
+        return startMin < entry.endMin && endMin > entry.startMin;
+      }
+      return false;
+    });
   }
 
   // Verifica se o slot de horário colide com a Google Agenda ou passa do horário de fechamento
   function isSlotGoogleBusy(hour: string): boolean {
     const parts = hour.split(":");
     const startMin = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
-    const endMin = startMin + totalDurationMinutes;
+    const endMin = startMin + Math.max(totalDurationMinutes, 30);
 
     // Não permite agendar se a finalização passar do horário máximo de atendimento
     const isDecember = selectedDate ? selectedDate.getMonth() === 11 : false;
-    const closeMin = isDecember ? 20 * 60 : 17 * 60 + 30; // 20h em dez, 17h30 padrão
+    const closeMin = isDecember ? 20 * 60 : 17 * 60 + 30;
     if (endMin > closeMin) return true;
 
     if (!liveBusySlots.length) return false;
@@ -221,21 +341,19 @@
       .filter((s): s is Service => !!s),
   );
 
-  let currentService = $derived(
-    selectedServicesList[0] || SERVICES["cilios-tradicionais"],
-  );
-
   let priceTotal = $derived(
     selectedServicesList.reduce((acc, s) => acc + s.price, 0),
   );
   let priceSinal = $derived(
     selectedServicesList.reduce((acc, s) => acc + s.sinal, 0),
   );
-  let priceBalance = $derived(priceTotal - priceSinal);
+  let priceBalance = $derived(Math.max(0, priceTotal - priceSinal));
 
   let totalDurationMinutes = $derived(
     selectedServicesList.reduce(
-      (acc, s) => acc + (s.durationMinutes || (s.durationHours ? s.durationHours * 60 : 120)),
+      (acc, s) =>
+        acc +
+        (s.durationMinutes || (s.durationHours ? s.durationHours * 60 : 120)),
       0,
     ),
   );
@@ -254,44 +372,65 @@
 
   onMount(() => {
     loadBookedSlots();
-    initFirstAvailableDate();
     if (typeof (window as any).MercadoPago !== "undefined") {
       mpInstance = new (window as any).MercadoPago(MP_PUBLIC_KEY, {
         locale: "pt-BR",
       });
     }
+    return () => {
+      if (typeof document !== "undefined") {
+        document.body.style.overflow = "";
+      }
+    };
   });
 
   function loadBookedSlots() {
     try {
       const data = localStorage.getItem("br_booked_slots");
-      if (data) bookedSlots = JSON.parse(data);
-    } catch (e) {}
+      if (data) {
+        const parsed = JSON.parse(data);
+        if (Array.isArray(parsed)) bookedSlots = parsed;
+      }
+    } catch {}
   }
 
-  function saveBookedSlot(slotKey: string) {
-    if (!bookedSlots.includes(slotKey)) {
-      bookedSlots = [...bookedSlots, slotKey];
+  function saveBookedSlot(datePrefix: string, startHour: string) {
+    const parts = startHour.split(":");
+    const startMin = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+    const endMin = startMin + Math.max(totalDurationMinutes, 30);
+    const entry = { date: datePrefix, startMin, endMin };
+
+    const exists = bookedSlots.some(
+      (item) =>
+        typeof item !== "string" &&
+        item.date === datePrefix &&
+        item.startMin === startMin &&
+        item.endMin === endMin,
+    );
+
+    if (!exists) {
+      bookedSlots = [...bookedSlots, entry];
       try {
         localStorage.setItem("br_booked_slots", JSON.stringify(bookedSlots));
-      } catch (e) {}
+      } catch {}
     }
   }
 
   function initFirstAvailableDate() {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-    let candidate = new Date(today);
-    // Atendimento aberto todos os dias (segunda a domingo)
-    selectedDate = candidate;
-    fetchLiveGoogleSlots(candidate);
+    viewDate = new Date(today.getFullYear(), today.getMonth(), 1);
+    selectedDate = new Date(today);
+    fetchLiveGoogleSlots(selectedDate);
   }
 
   function closeModal() {
     isOpen = false;
     currentStep = 1;
+    stepError = null;
     cardMessage = null;
     cardApprovedId = null;
+    clearSensitiveCardFields();
   }
 
   // Máscaras de Input
@@ -328,7 +467,7 @@
     if (val.length > 16) val = val.substring(0, 16);
     cardNumber = val.replace(/(\d{4})(?=\d)/g, "$1 ");
 
-    if (val.length >= 6 && mpInstance) {
+    if (val.length >= 6 && mpInstance && priceSinal > 0) {
       try {
         const bin = val.substring(0, 6);
         const res = await mpInstance.getInstallments({
@@ -338,7 +477,7 @@
         if (res && res[0] && res[0].payer_costs) {
           installmentOptions = res[0].payer_costs;
         }
-      } catch (err) {}
+      } catch {}
     }
   }
 
@@ -353,31 +492,52 @@
   }
 
   function nextStep() {
+    stepError = null;
     if (currentStep === 1) {
+      if (selectedServicesList.length === 0) {
+        stepError = "Selecione ao menos um procedimento para continuar.";
+        return;
+      }
+      if (selectedDate) {
+        fetchLiveGoogleSlots(selectedDate);
+      }
       currentStep = 2;
     } else if (currentStep === 2) {
       if (!selectedDate || !selectedTime) {
-        alert("Por favor, selecione uma data e um horário disponível.");
+        stepError = "Por favor, selecione uma data e um horário disponível.";
+        return;
+      }
+      if (isSlotPastToday(selectedTime) || isSlotGoogleBusy(selectedTime)) {
+        selectedTime = null;
+        stepError = "O horário escolhido não está mais disponível. Selecione outro.";
         return;
       }
       currentStep = 3;
     } else if (currentStep === 3) {
-      if (!clientName || clientName.trim().length < 3) {
-        alert("Por favor, preencha o seu nome completo.");
+      const cleanName = sanitizeText(clientName, 60);
+      const cleanEmail = sanitizeText(clientEmail, 100).toLowerCase();
+      const cleanNotes = sanitizeText(clientNotes, 200);
+
+      if (cleanName.length < 3) {
+        stepError = "Por favor, preencha o seu nome completo (mínimo 3 caracteres).";
         return;
       }
-      if (!clientPhone || clientPhone.replace(/\D/g, "").length < 10) {
-        alert("Por favor, informe seu WhatsApp com DDD.");
+      if (!isValidPhoneBR(clientPhone)) {
+        stepError = "Por favor, informe um número de WhatsApp válido com DDD.";
         return;
       }
-      if (!clientEmail || !clientEmail.includes("@")) {
-        alert("Por favor, informe um e-mail válido para envio do comprovante.");
+      if (!isValidEmail(cleanEmail)) {
+        stepError = "Por favor, informe um e-mail válido para envio do comprovante.";
         return;
       }
-      if (!clientCpf || clientCpf.replace(/\D/g, "").length !== 11) {
-        alert("Por favor, informe um CPF válido.");
+      if (!isValidCPF(clientCpf)) {
+        stepError = "Por favor, informe um CPF válido.";
         return;
       }
+
+      clientName = cleanName;
+      clientEmail = cleanEmail;
+      clientNotes = cleanNotes;
 
       setupPixData();
       currentStep = 4;
@@ -385,6 +545,7 @@
   }
 
   function prevStep() {
+    stepError = null;
     if (currentStep > 1) currentStep--;
   }
 
@@ -410,8 +571,19 @@
   }
 
   let calendarSynced = false;
+  let lastSyncTimestamp = 0;
   function syncWithGoogleCalendar() {
-    if (calendarSynced || !selectedDate || !selectedTime) return;
+    const now = Date.now();
+    if (
+      calendarSynced ||
+      !selectedDate ||
+      !selectedTime ||
+      selectedServicesList.length === 0 ||
+      now - lastSyncTimestamp < 8000
+    ) {
+      return;
+    }
+    lastSyncTimestamp = now;
     const d = selectedDate;
     const isoDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -419,15 +591,16 @@
       date: isoDate,
       time: selectedTime,
       durationHours: (totalDurationMinutes / 60).toFixed(2),
-      serviceName: selectedServicesNames,
-      clientName,
-      clientPhone,
-      clientNotes,
+      serviceName: sanitizeText(selectedServicesNames, 160),
+      clientName: sanitizeText(clientName, 60),
+      clientPhone: clientPhone.replace(/[^\d()\-\s]/g, "").slice(0, 16),
+      clientNotes: sanitizeText(clientNotes, 200),
       priceTotal: priceTotal.toFixed(2).replace(".", ","),
       sinalValue: priceSinal.toFixed(2).replace(".", ","),
       balanceValue: priceBalance.toFixed(2).replace(".", ","),
     };
 
+    const chosenTime = selectedTime;
     fetch(GOOGLE_CALENDAR_WEBHOOK_URL, {
       method: "POST",
       mode: "no-cors",
@@ -436,13 +609,13 @@
     })
       .then(() => {
         calendarSynced = true;
-        saveBookedSlot(`${isoDate}_${selectedTime}`);
+        saveBookedSlot(isoDate, chosenTime);
       })
-      .catch((err) => console.warn("Aviso sincronização Google Agenda:", err));
+      .catch(() => {});
   }
 
   async function processCard() {
-    if (isProcessingCard) return;
+    if (isProcessingCard || cardApprovedId) return;
     isProcessingCard = true;
     cardMessage = null;
 
@@ -452,34 +625,51 @@
           locale: "pt-BR",
         });
       }
+      if (!mpInstance) {
+        throw new Error("Serviço de pagamento indisponível. Recarregue a página ou utilize PIX.");
+      }
 
       const rawNum = cardNumber.replace(/\D/g, "");
       const [expM, expYRaw] = cardExp.split("/");
       const expY = expYRaw?.length === 2 ? `20${expYRaw}` : expYRaw;
+      const cleanCardholder = sanitizeText(cardholderName, 60);
+      const cleanCvv = cardCvv.replace(/\D/g, "");
 
-      if (!rawNum || !cardholderName || !expM || !expY || !cardCvv) {
-        throw new Error("Preencha todos os campos do cartão.");
+      if (
+        rawNum.length < 13 ||
+        cleanCardholder.length < 3 ||
+        !expM ||
+        Number(expM) < 1 ||
+        Number(expM) > 12 ||
+        !expY ||
+        cleanCvv.length < 3
+      ) {
+        throw new Error("Verifique os dados do cartão preenchidos.");
       }
 
       let paymentMethodId = null;
       let issuerId = null;
-      if (rawNum.length >= 6) {
-        const bin = rawNum.substring(0, 6);
-        const pMethods = await mpInstance.getPaymentMethods({ bin });
-        if (pMethods?.results?.length > 0)
-          paymentMethodId = pMethods.results[0].id;
+      const bin = rawNum.substring(0, 6);
+      const pMethods = await mpInstance.getPaymentMethods({ bin });
+      if (pMethods?.results?.length > 0)
+        paymentMethodId = pMethods.results[0].id;
+      if (paymentMethodId) {
         const issuers = await mpInstance.getIssuers({ paymentMethodId, bin });
         if (issuers?.length > 0) issuerId = issuers[0].id;
       }
 
       const tokenRes = await mpInstance.createCardToken({
         cardNumber: rawNum,
-        cardholderName,
+        cardholderName: cleanCardholder,
         cardExpirationMonth: expM.padStart(2, "0"),
         cardExpirationYear: expY,
-        securityCode: cardCvv,
+        securityCode: cleanCvv,
         identification: { type: "CPF", number: clientCpf.replace(/\D/g, "") },
       });
+
+      // Limpa CVV e número do cartão imediatamente após tokenização (boas práticas PCI-DSS)
+      cardCvv = "";
+      cardNumber = "";
 
       if (!tokenRes?.id)
         throw new Error("Não foi possível validar os dados do cartão.");
@@ -489,10 +679,9 @@
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           paymentMethod: "card",
-          transactionAmount: priceSinal,
-          description: `Sinal Beauty Room - ${currentService.name}`,
+          serviceIds: selectedServiceIds,
           token: tokenRes.id,
-          installments: Number(installments) || 1,
+          installments: Math.min(12, Math.max(1, Number(installments) || 1)),
           paymentMethodId,
           issuerId,
           payer: {
@@ -512,11 +701,12 @@
         res.ok &&
         (data.status === "approved" || data.status === "in_process")
       ) {
-        cardApprovedId = data.id;
+        cardApprovedId = String(data.id);
         cardMessage = {
           type: "success",
           text: "✓ Pagamento do sinal aprovado com sucesso!",
         };
+        clearSensitiveCardFields();
         syncWithGoogleCalendar();
       } else {
         throw new Error(data.error || "Pagamento recusado pelo banco emissor.");
@@ -618,6 +808,8 @@
   });
 </script>
 
+<svelte:window onkeydown={handleWindowKeydown} />
+
 {#if isOpen}
   <div
     class="booking-modal open"
@@ -688,6 +880,18 @@
 
       <!-- Corpo do Modal com Animações Svelte -->
       <div class="booking-body">
+        {#if stepError}
+          <div class="step-error-banner" role="alert">
+            <span>⚠️ {stepError}</span>
+            <button
+              type="button"
+              class="step-error-close"
+              onclick={() => (stepError = null)}
+              aria-label="Fechar aviso"
+            >×</button>
+          </div>
+        {/if}
+
         <!-- ETAPA 1: Procedimentos Organizados por Categorias Interativas -->
         {#if currentStep === 1}
           <div class="booking-step" in:fly={{ x: 20, duration: 280 }}>
@@ -840,14 +1044,19 @@
 
             <div class="booking-footer">
               <div class="selected-summary-indicator">
-                <span class="indicator-label">
-                  {selectedServicesList.length > 1 ? `${selectedServicesList.length} Procedimentos:` : "Selecionado:"}
-                </span>
-                <span class="indicator-name">
-                  <b>{selectedServicesNames}</b>
-                  <span class="indicator-duration-badge">⏱ {totalDurationFormatted}</span>
-                  (Total R$ {priceTotal.toFixed(2).replace(".", ",")})
-                </span>
+                {#if selectedServicesList.length > 0}
+                  <span class="indicator-label">
+                    {selectedServicesList.length > 1 ? `${selectedServicesList.length} Procedimentos:` : "Selecionado:"}
+                  </span>
+                  <span class="indicator-name">
+                    <b>{selectedServicesNames}</b>
+                    <span class="indicator-duration-badge">⏱ {totalDurationFormatted}</span>
+                    (Total R$ {priceTotal.toFixed(2).replace(".", ",")})
+                  </span>
+                {:else}
+                  <span class="indicator-label">Procedimento:</span>
+                  <span class="indicator-empty">Nenhum procedimento selecionado</span>
+                {/if}
               </div>
               <button
                 type="button"
@@ -874,12 +1083,16 @@
                 <div class="cal-nav">
                   <button
                     type="button"
-                    onclick={() =>
-                      (viewDate = new Date(
+                    disabled={!canGoPrevMonth}
+                    aria-label="Mês anterior"
+                    onclick={() => {
+                      if (!canGoPrevMonth) return;
+                      viewDate = new Date(
                         viewDate.getFullYear(),
                         viewDate.getMonth() - 1,
                         1,
-                      ))}>‹</button
+                      );
+                    }}>‹</button
                   >
                   <span
                     >{MONTHS_PT[viewDate.getMonth()]}
@@ -887,6 +1100,7 @@
                   >
                   <button
                     type="button"
+                    aria-label="Próximo mês"
                     onclick={() =>
                       (viewDate = new Date(
                         viewDate.getFullYear(),
@@ -897,7 +1111,7 @@
                 </div>
 
                 <div class="cal-weekdays">
-                  {#each WEEKDAYS_PT as wd}
+                  {#each CALENDAR_WEEKDAYS as wd}
                     <span>{wd}</span>
                   {/each}
                 </div>
@@ -914,6 +1128,8 @@
                       onclick={() => {
                         selectedDate = d.date;
                         selectedTime = null;
+                        calendarSynced = false;
+                        stepError = null;
                         fetchLiveGoogleSlots(d.date);
                       }}
                     >
@@ -940,6 +1156,12 @@
                   {/if}
                 </h4>
 
+                {#if isFetchingLiveSlots}
+                  <div class="slots-loading-bar">
+                    ⏳ Consultando disponibilidade em tempo real...
+                  </div>
+                {/if}
+
                 {#if selectedTime}
                   <div class="selected-time-banner">
                     <span class="banner-icon">✓</span>
@@ -965,24 +1187,32 @@
                       </div>
                       <div class="slots-grid">
                         {#each periods.morning as hour}
-                          {@const slotKey = `${datePrefix}_${hour}`}
+                          {@const isPastHour = isSlotPastToday(hour)}
                           {@const isOccupied =
-                            bookedSlots.includes(slotKey) || isSlotGoogleBusy(hour)}
+                            isPastHour ||
+                            isSlotLocallyBooked(hour, datePrefix) ||
+                            isSlotGoogleBusy(hour)}
                           {@const endTime = getSlotEndTime(hour)}
                           <button
                             type="button"
                             class="slot-btn {selectedTime === hour
                               ? 'active'
                               : ''} {isOccupied ? 'slot-occupied' : ''}"
-                            disabled={isOccupied}
-                            title={isOccupied
-                              ? "Horário indisponível para o tempo total dos procedimentos"
-                              : `Das ${hour} às ${endTime} (${totalDurationFormatted})`}
-                            onclick={() => (selectedTime = hour)}
+                            disabled={isOccupied || isFetchingLiveSlots}
+                            title={isPastHour
+                              ? "Horário já encerrado para hoje"
+                              : isOccupied
+                                ? "Horário indisponível para o tempo total dos procedimentos"
+                                : `Das ${hour} às ${endTime} (${totalDurationFormatted})`}
+                            onclick={() => {
+                              selectedTime = hour;
+                              calendarSynced = false;
+                              stepError = null;
+                            }}
                           >
                             <span class="slot-start">{hour}</span>
                             <span class="slot-range">
-                              {isOccupied ? "Ocupado" : `até ${endTime}`}
+                              {isPastHour ? "Indisponível" : isOccupied ? "Ocupado" : `até ${endTime}`}
                             </span>
                           </button>
                         {/each}
@@ -999,24 +1229,32 @@
                       </div>
                       <div class="slots-grid">
                         {#each periods.afternoon as hour}
-                          {@const slotKey = `${datePrefix}_${hour}`}
+                          {@const isPastHour = isSlotPastToday(hour)}
                           {@const isOccupied =
-                            bookedSlots.includes(slotKey) || isSlotGoogleBusy(hour)}
+                            isPastHour ||
+                            isSlotLocallyBooked(hour, datePrefix) ||
+                            isSlotGoogleBusy(hour)}
                           {@const endTime = getSlotEndTime(hour)}
                           <button
                             type="button"
                             class="slot-btn {selectedTime === hour
                               ? 'active'
                               : ''} {isOccupied ? 'slot-occupied' : ''}"
-                            disabled={isOccupied}
-                            title={isOccupied
-                              ? "Horário indisponível para o tempo total dos procedimentos"
-                              : `Das ${hour} às ${endTime} (${totalDurationFormatted})`}
-                            onclick={() => (selectedTime = hour)}
+                            disabled={isOccupied || isFetchingLiveSlots}
+                            title={isPastHour
+                              ? "Horário já encerrado para hoje"
+                              : isOccupied
+                                ? "Horário indisponível para o tempo total dos procedimentos"
+                                : `Das ${hour} às ${endTime} (${totalDurationFormatted})`}
+                            onclick={() => {
+                              selectedTime = hour;
+                              calendarSynced = false;
+                              stepError = null;
+                            }}
                           >
                             <span class="slot-start">{hour}</span>
                             <span class="slot-range">
-                              {isOccupied ? "Ocupado" : `até ${endTime}`}
+                              {isPastHour ? "Indisponível" : isOccupied ? "Ocupado" : `até ${endTime}`}
                             </span>
                           </button>
                         {/each}
@@ -1075,6 +1313,8 @@
                     id="clientName"
                     bind:value={clientName}
                     placeholder="Ex: Mariana Silva"
+                    maxlength="60"
+                    autocomplete="name"
                     required
                   />
                 </div>
@@ -1086,6 +1326,9 @@
                     value={clientPhone}
                     oninput={handlePhoneInput}
                     placeholder="(11) 98481-4153"
+                    maxlength="15"
+                    inputmode="tel"
+                    autocomplete="tel"
                     required
                   />
                 </div>
@@ -1102,6 +1345,8 @@
                     id="clientEmail"
                     bind:value={clientEmail}
                     placeholder="mariana@exemplo.com"
+                    maxlength="100"
+                    autocomplete="email"
                     required
                   />
                 </div>
@@ -1115,6 +1360,9 @@
                     value={clientCpf}
                     oninput={handleCpfInput}
                     placeholder="000.000.000-00"
+                    maxlength="14"
+                    inputmode="numeric"
+                    autocomplete="off"
                     required
                   />
                 </div>
@@ -1128,6 +1376,7 @@
                   id="clientNotes"
                   bind:value={clientNotes}
                   rows="2"
+                  maxlength="200"
                   placeholder="Ex: Primeira vez no estúdio..."></textarea>
               </div>
 
@@ -1195,11 +1444,16 @@
             <!-- Resumo Financeiro -->
             <div class="resumo-box">
               <div class="resumo-line">
-                <span>Procedimento:</span> <b>{currentService.name}</b>
+                <span>Procedimento(s):</span> <b>{selectedServicesNames}</b>
               </div>
               <div class="resumo-line">
                 <span>Data & Horário:</span>
-                <b>{formattedDateStr} às {selectedTime}</b>
+                <b>
+                  {formattedDateStr} às {selectedTime}
+                  {#if selectedTime}
+                    até {getSlotEndTime(selectedTime)} ({totalDurationFormatted})
+                  {/if}
+                </b>
               </div>
               <div class="resumo-line">
                 <span>Cliente:</span> <b>{clientName}</b>
@@ -1282,6 +1536,7 @@
                   <a
                     href={bookingVoucherUrl}
                     target="_blank"
+                    rel="noopener noreferrer"
                     class="btn-voucher-view"
                   >
                     <FileText size={15} /> Ver Comprovante Online Completo
@@ -1298,6 +1553,7 @@
                 </div>
                 <form
                   class="card-form"
+                  autocomplete="off"
                   onsubmit={(e) => {
                     e.preventDefault();
                     processCard();
@@ -1312,6 +1568,8 @@
                       oninput={handleCardNumberInput}
                       placeholder="0000 0000 0000 0000"
                       maxlength="19"
+                      inputmode="numeric"
+                      autocomplete="cc-number"
                       required
                     />
                   </div>
@@ -1323,6 +1581,8 @@
                       type="text"
                       bind:value={cardholderName}
                       placeholder="Ex: MARIANA SILVA"
+                      maxlength="60"
+                      autocomplete="cc-name"
                       required
                     />
                   </div>
@@ -1337,6 +1597,8 @@
                         oninput={handleCardExpInput}
                         placeholder="MM/AA"
                         maxlength="5"
+                        inputmode="numeric"
+                        autocomplete="cc-exp"
                         required
                       />
                     </div>
@@ -1348,6 +1610,8 @@
                         bind:value={cardCvv}
                         placeholder="123"
                         maxlength="4"
+                        inputmode="numeric"
+                        autocomplete="off"
                         required
                       />
                     </div>
@@ -1403,6 +1667,7 @@
                     <a
                       href={bookingVoucherUrl}
                       target="_blank"
+                      rel="noopener noreferrer"
                       class="btn-voucher-view"
                     >
                       <FileText size={15} /> Ver Comprovante Online Completo
@@ -2242,6 +2507,53 @@
     color: var(--muted);
     text-align: center;
     padding: 24px 0;
+  }
+
+  .step-error-banner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    background: rgba(200, 35, 51, 0.08);
+    border: 1px solid rgba(200, 35, 51, 0.28);
+    color: #9e1b28;
+    border-radius: 8px;
+    padding: 10px 14px;
+    margin-bottom: 16px;
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .step-error-close {
+    background: none;
+    border: none;
+    color: inherit;
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+    padding: 0 4px;
+  }
+
+  .slots-loading-bar {
+    font-size: 11.5px;
+    color: var(--brown);
+    background: rgba(189, 150, 94, 0.12);
+    border: 1px dashed rgba(189, 150, 94, 0.45);
+    border-radius: 6px;
+    padding: 8px 12px;
+    margin-bottom: 12px;
+    text-align: center;
+  }
+
+  .indicator-empty {
+    font-size: 12px;
+    color: var(--muted);
+    font-style: italic;
+  }
+
+  .cal-nav button:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
   }
 
   /* Formulário de Contato */

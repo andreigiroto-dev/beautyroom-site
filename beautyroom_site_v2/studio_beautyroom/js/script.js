@@ -269,8 +269,8 @@ if (lightbox) {
 
   // Estado do agendamento
   const state = {
-    serviceId: "cilios-tradicionais",
-    serviceIds: ["cilios-tradicionais"],
+    serviceId: "",
+    serviceIds: [],
     selectedDate: null,
     selectedTime: null,
     clientName: "",
@@ -287,8 +287,29 @@ if (lightbox) {
   const stepPanels = Array.from(modal.querySelectorAll(".booking-step"));
   const serviceInputs = modal.querySelectorAll('input[name="bookingService"]');
   const summaryServiceName = document.getElementById("summaryServiceName");
+  const btnNextFromServices = document.getElementById("btnNextFromServices");
   const summaryDateTime = document.getElementById("summaryDateTime");
   const btnNextFromCal = document.getElementById("btnNextFromCal");
+  const stepErrorEl = document.getElementById("bookingStepError");
+  const stepErrorTextEl = document.getElementById("bookingStepErrorText");
+  const stepErrorCloseEl = document.getElementById("bookingStepErrorClose");
+
+  function showStepError(message) {
+    if (stepErrorEl && stepErrorTextEl) {
+      stepErrorTextEl.textContent = `⚠️ ${message}`;
+      stepErrorEl.style.display = "flex";
+    }
+  }
+
+  function clearStepError() {
+    if (stepErrorEl) {
+      stepErrorEl.style.display = "none";
+    }
+  }
+
+  if (stepErrorCloseEl) {
+    stepErrorCloseEl.addEventListener("click", clearStepError);
+  }
   const clientNameInput = document.getElementById("clientName");
   const clientPhoneInput = document.getElementById("clientPhone");
   const clientEmailInput = document.getElementById("clientEmail");
@@ -356,8 +377,10 @@ if (lightbox) {
   }
 
   function getSelectedServicesList() {
-    const ids = state.serviceIds && state.serviceIds.length ? state.serviceIds : [state.serviceId || 'cilios-tradicionais'];
-    return ids.map((id) => SERVICES[id] || SERVICES['cilios-tradicionais']);
+    if (!Array.isArray(state.serviceIds) || state.serviceIds.length === 0) return [];
+    return state.serviceIds
+      .map((id) => SERVICES[id])
+      .filter(Boolean);
   }
 
   function getTotalDurationMinutes() {
@@ -389,13 +412,122 @@ if (lightbox) {
     return `${mins}m`;
   }
 
+  function getSlotEndTime(startHour) {
+    const parts = startHour.split(":");
+    const startMin = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+    const endMin = startMin + Math.max(getTotalDurationMinutes(), 30);
+    const h = Math.floor(endMin / 60);
+    const m = endMin % 60;
+    return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
+  }
+
+  function isValidCPF(rawCpf) {
+    const cpf = String(rawCpf || "").replace(/\D/g, "");
+    if (cpf.length !== 11 || /^(\d)\1{10}$/.test(cpf)) return false;
+    let sum = 0;
+    for (let i = 0; i < 9; i++) sum += parseInt(cpf.charAt(i), 10) * (10 - i);
+    let rem = (sum * 10) % 11;
+    if (rem === 10 || rem === 11) rem = 0;
+    if (rem !== parseInt(cpf.charAt(9), 10)) return false;
+    sum = 0;
+    for (let i = 0; i < 10; i++) sum += parseInt(cpf.charAt(i), 10) * (11 - i);
+    rem = (sum * 10) % 11;
+    if (rem === 10 || rem === 11) rem = 0;
+    return rem === parseInt(cpf.charAt(10), 10);
+  }
+
+  function isValidEmail(rawEmail) {
+    const email = String(rawEmail || "").trim();
+    return email.length >= 5 && email.length <= 100 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email);
+  }
+
+  function isValidPhoneBR(rawPhone) {
+    const digits = String(rawPhone || "").replace(/\D/g, "");
+    if (digits.length !== 10 && digits.length !== 11) return false;
+    const ddd = parseInt(digits.substring(0, 2), 10);
+    return ddd >= 11 && ddd <= 99;
+  }
+
+  function clearSensitiveCardInputs() {
+    const fields = [
+      "formCheckoutCard__cardNumber",
+      "formCheckoutCard__cardholderName",
+      "formCheckoutCard__expirationDate",
+      "formCheckoutCard__securityCode"
+    ];
+    fields.forEach((id) => {
+      const el = document.getElementById(id);
+      if (el) el.value = "";
+    });
+  }
+
+  // Sincroniza visualmente todos os cards, checkboxes e badges de categoria com state.serviceIds
+  function syncServiceCardsUI() {
+    modal.querySelectorAll(".service-item-card").forEach((card) => {
+      const input = card.querySelector("input");
+      const val = input ? input.value : card.getAttribute("data-service-id");
+      const isSelected = Boolean(val && state.serviceIds.includes(val));
+      card.classList.toggle("selected", isSelected);
+      if (input) input.checked = isSelected;
+
+      let cb = card.querySelector(".item-checkbox");
+      if (!cb) {
+        const wrap = card.querySelector(".item-name-wrap");
+        if (wrap) {
+          cb = document.createElement("span");
+          cb.className = "item-checkbox";
+          cb.setAttribute("aria-hidden", "true");
+          wrap.insertBefore(cb, wrap.firstChild);
+        }
+      }
+      if (cb) {
+        cb.classList.toggle("checked", isSelected);
+        cb.textContent = isSelected ? "✓" : "";
+      }
+    });
+
+    modal.querySelectorAll("[data-select-direct]").forEach((btn) => {
+      const val = btn.getAttribute("data-select-direct");
+      const isSelected = Boolean(val && state.serviceIds.includes(val));
+      btn.classList.toggle("selected-combo", isSelected);
+      const parentBlock = btn.closest(".category-block");
+      if (parentBlock) parentBlock.classList.toggle("has-selection", isSelected);
+    });
+
+    modal.querySelectorAll(".category-block:not(.combo-block)").forEach((block) => {
+      const has = block.querySelectorAll(".service-item-card.selected").length > 0;
+      block.classList.toggle("has-selection", has);
+    });
+  }
+
   // 1. Abertura e Fechamento do Modal
   function openModal(serviceId) {
-    if (serviceId && SERVICES[serviceId]) {
-      state.serviceId = serviceId;
-      const targetRadio = modal.querySelector(`input[name="bookingService"][value="${serviceId}"]`);
-      if (targetRadio) targetRadio.checked = true;
+    clearStepError();
+    clearSensitiveCardInputs();
+    state.selectedTime = null;
+    googleCalendarSynced = false;
+
+    const legacyMap = {
+      cilios: "cilios-tradicionais",
+      sobrancelhas: "sobrancelha-design",
+      manutencao: "cilios-manutencao"
+    };
+    const resolvedId = legacyMap[serviceId] || serviceId;
+
+    modal.querySelectorAll(".category-block").forEach((b) => b.classList.remove("expanded"));
+
+    if (resolvedId && Object.prototype.hasOwnProperty.call(SERVICES, resolvedId)) {
+      state.serviceIds = [resolvedId];
+      state.serviceId = resolvedId;
+      const targetCard = modal.querySelector(`.service-item-card[data-service-id="${resolvedId}"]`);
+      const parentBlock = targetCard ? targetCard.closest(".category-block") : null;
+      if (parentBlock) parentBlock.classList.add("expanded");
+    } else {
+      state.serviceIds = [];
+      state.serviceId = "";
     }
+
+    syncServiceCardsUI();
     updateServiceSummary();
     goToStep(1);
     modal.classList.add("open");
@@ -404,6 +536,8 @@ if (lightbox) {
   }
 
   function closeModal() {
+    clearSensitiveCardInputs();
+    clearStepError();
     modal.classList.remove("open");
     modal.setAttribute("aria-hidden", "true");
     document.body.style.overflow = "";
@@ -450,14 +584,27 @@ if (lightbox) {
 
   // 2. Navegação entre Etapas (Stepper)
   function goToStep(stepNum) {
+    clearStepError();
+
     // Validações antes de avançar
     if (stepNum > 1 && (!state.serviceIds || state.serviceIds.length === 0)) {
-      alert("Por favor, selecione ao menos um procedimento para continuar.");
+      showStepError("Por favor, selecione ao menos um procedimento para continuar.");
       return;
     }
 
+    if (stepNum === 2) {
+      if (!state.selectedDate) {
+        initDefaultDate();
+      } else {
+        const d = state.selectedDate;
+        const isoDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        renderTimeSlots();
+        fetchGoogleCalendarSlots(isoDate, true);
+      }
+    }
+
     if (stepNum > 2 && (!state.selectedDate || !state.selectedTime)) {
-      alert("Por favor, selecione uma data e um horário disponível no calendário.");
+      showStepError("Por favor, selecione uma data e um horário disponível no calendário.");
       return;
     }
 
@@ -470,27 +617,27 @@ if (lightbox) {
 
       const cleanName = sanitizeInput(rawName, 60);
       const cleanPhone = rawPhone.replace(/[^\d()-\s]/g, "").trim().slice(0, 16);
-      const cleanEmail = sanitizeInput(rawEmail, 80);
+      const cleanEmail = rawEmail.trim().slice(0, 100).toLowerCase();
       const cleanCpf = rawCpf.replace(/\D/g, "");
       const cleanNotes = sanitizeInput(rawNotes, 200);
 
       if (!cleanName || cleanName.length < 3) {
-        alert("Por favor, preencha o seu nome completo (mínimo 3 caracteres).");
+        showStepError("Por favor, preencha o seu nome completo (mínimo 3 caracteres).");
         if (clientNameInput) clientNameInput.focus();
         return;
       }
-      if (!cleanPhone || cleanPhone.replace(/\D/g, "").length < 10) {
-        alert("Por favor, preencha um número de WhatsApp válido com DDD.");
+      if (!isValidPhoneBR(cleanPhone)) {
+        showStepError("Por favor, preencha um número de WhatsApp válido com DDD.");
         if (clientPhoneInput) clientPhoneInput.focus();
         return;
       }
-      if (!cleanEmail || !cleanEmail.includes("@") || !cleanEmail.includes(".")) {
-        alert("Por favor, informe um e-mail válido para envio do comprovante.");
+      if (!isValidEmail(cleanEmail)) {
+        showStepError("Por favor, informe um e-mail válido para envio do comprovante.");
         if (clientEmailInput) clientEmailInput.focus();
         return;
       }
-      if (!cleanCpf || cleanCpf.length !== 11) {
-        alert("Por favor, preencha um CPF válido (11 dígitos).");
+      if (!isValidCPF(cleanCpf)) {
+        showStepError("Por favor, preencha um CPF válido.");
         if (clientCpfInput) clientCpfInput.focus();
         return;
       }
@@ -539,11 +686,16 @@ if (lightbox) {
     const list = getSelectedServicesList();
     const totalPrice = getTotalPrice();
     const totalDuration = getTotalDurationFormatted();
+    if (btnNextFromServices) {
+      btnNextFromServices.disabled = list.length === 0;
+    }
     if (summaryServiceName) {
-      if (list.length > 1) {
+      if (list.length === 0) {
+        summaryServiceName.textContent = "Nenhum procedimento selecionado";
+      } else if (list.length > 1) {
         summaryServiceName.textContent = `${list.length} selecionados: ${getSelectedServicesNames()} (⏱ ${totalDuration} · R$ ${totalPrice.toFixed(2).replace(".", ",")})`;
       } else {
-        const current = list[0] || SERVICES['cilios-tradicionais'];
+        const current = list[0];
         summaryServiceName.textContent = `${current.name} (⏱ ${totalDuration} · R$ ${current.price.toFixed(2).replace(".", ",")})`;
       }
     }
@@ -570,57 +722,49 @@ if (lightbox) {
     });
   });
 
-  // Botão de Seleção Direta (Combo)
+  // Botão de Seleção Direta (Combo) - suporta marcar e desmarcar
   modal.querySelectorAll("[data-select-direct]").forEach((btn) => {
     btn.addEventListener("click", () => {
+      clearStepError();
       const serviceId = btn.getAttribute("data-select-direct");
-      state.serviceId = serviceId;
-      state.serviceIds = [serviceId];
+      if (!serviceId || !Object.prototype.hasOwnProperty.call(SERVICES, serviceId)) return;
 
-      modal.querySelectorAll(".service-item-card").forEach(c => c.classList.remove("selected"));
-      modal.querySelectorAll(".category-block").forEach(b => b.classList.remove("has-selection"));
-      
-      const parentBlock = btn.closest(".category-block");
-      if (parentBlock) parentBlock.classList.add("has-selection");
+      if (state.serviceIds.includes(serviceId)) {
+        state.serviceIds = state.serviceIds.filter((id) => id !== serviceId);
+      } else {
+        state.serviceIds = [...state.serviceIds, serviceId];
+      }
 
+      state.serviceId = state.serviceIds[0] || "";
+      state.selectedTime = null;
+      googleCalendarSynced = false;
+
+      syncServiceCardsUI();
       updateServiceSummary();
     });
   });
 
-  // Seleção de Procedimentos Internos (suporte a seleção de múltiplos serviços)
+  // Seleção de Procedimentos Internos (suporte a seleção e desmarcação de qualquer serviço)
   modal.querySelectorAll(".service-item-card").forEach((card) => {
     card.addEventListener("click", (e) => {
-      // Como o card é um <label>, o navegador dispara 2 eventos (um no elemento clicado e outro no input).
-      // Prevenimos o comportamento padrão do label para controlar 100% via JS
       e.preventDefault();
+      clearStepError();
 
-      const input = card.querySelector('input');
+      const input = card.querySelector("input");
       const val = input ? input.value : card.getAttribute("data-service-id");
-      if (!val) return;
-
-      if (!state.serviceIds) state.serviceIds = ["cilios-tradicionais"];
+      if (!val || !Object.prototype.hasOwnProperty.call(SERVICES, val)) return;
 
       if (state.serviceIds.includes(val)) {
-        // Se já está selecionado: se tiver mais de um, desmarca. Se for o único, desmarca também
-        state.serviceIds = state.serviceIds.filter(id => id !== val);
-        card.classList.remove("selected");
-        if (input) input.checked = false;
+        state.serviceIds = state.serviceIds.filter((id) => id !== val);
       } else {
-        // Se não estava selecionado, marca
-        state.serviceIds.push(val);
-        card.classList.add("selected");
-        if (input) input.checked = true;
+        state.serviceIds = [...state.serviceIds, val];
       }
 
       state.serviceId = state.serviceIds[0] || "";
-      state.selectedTime = null; // Revalida horários ao mudar procedimentos
+      state.selectedTime = null;
+      googleCalendarSynced = false;
 
-      // Atualiza blocos de categoria com seleção
-      modal.querySelectorAll(".category-block").forEach(b => {
-        const has = b.querySelectorAll(".service-item-card.selected").length > 0;
-        b.classList.toggle("has-selection", has);
-      });
-
+      syncServiceCardsUI();
       updateServiceSummary();
     });
   });
@@ -688,33 +832,74 @@ if (lightbox) {
   // Cache em memória dos horários bloqueados da Google Agenda
   let liveBusySlotsByDate = {};
   let isFetchingLiveSlots = false;
+  let liveFetchToken = 0;
 
   // Busca em tempo real na Google Agenda os eventos manuais ou automáticos
-  function fetchGoogleCalendarSlots(isoDate) {
-    if (!isoDate || liveBusySlotsByDate[isoDate] || isFetchingLiveSlots) return;
+  function fetchGoogleCalendarSlots(isoDate, forceRefresh = false) {
+    if (!isoDate) return;
+    if (!forceRefresh && liveBusySlotsByDate[isoDate]) {
+      renderTimeSlots();
+      return;
+    }
 
+    const reqToken = ++liveFetchToken;
     isFetchingLiveSlots = true;
-    const fetchUrl = `${GOOGLE_CALENDAR_WEBHOOK_URL}?action=getBusySlots&date=${isoDate}`;
+    renderTimeSlots();
+
+    const fetchUrl = `${GOOGLE_CALENDAR_WEBHOOK_URL}?action=getBusySlots&date=${encodeURIComponent(isoDate)}`;
 
     fetch(fetchUrl)
       .then((res) => res.json())
       .then((data) => {
+        if (reqToken !== liveFetchToken) return;
         isFetchingLiveSlots = false;
         if (data && data.status === "success" && Array.isArray(data.busySlots)) {
           liveBusySlotsByDate[isoDate] = data.busySlots;
-          // Re-renderiza os botões com os horários atualizados da Google Agenda
-          if (state.selectedDate) {
-            const currentIso = `${state.selectedDate.getFullYear()}-${String(state.selectedDate.getMonth() + 1).padStart(2, "0")}-${String(state.selectedDate.getDate()).padStart(2, "0")}`;
-            if (currentIso === isoDate) {
-              renderTimeSlots();
-            }
+        }
+        if (state.selectedDate) {
+          const currentIso = `${state.selectedDate.getFullYear()}-${String(state.selectedDate.getMonth() + 1).padStart(2, "0")}-${String(state.selectedDate.getDate()).padStart(2, "0")}`;
+          if (currentIso === isoDate) {
+            renderTimeSlots();
           }
         }
       })
-      .catch((err) => {
-        isFetchingLiveSlots = false;
-        console.warn("Consulta Google Calendar offline, usando cache local:", err);
+      .catch(() => {
+        if (reqToken === liveFetchToken) {
+          isFetchingLiveSlots = false;
+          renderTimeSlots();
+        }
       });
+  }
+
+  function isSlotPastToday(hourStr) {
+    if (!state.selectedDate) return false;
+    const now = new Date();
+    const isToday =
+      state.selectedDate.getFullYear() === now.getFullYear() &&
+      state.selectedDate.getMonth() === now.getMonth() &&
+      state.selectedDate.getDate() === now.getDate();
+    if (!isToday) return false;
+
+    const parts = hourStr.split(":");
+    const slotStartMin = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+    const nowMin = now.getHours() * 60 + now.getMinutes();
+    return slotStartMin <= nowMin + 30;
+  }
+
+  function isSlotLocallyBooked(hourStr, datePrefix, bookedList) {
+    const parts = hourStr.split(":");
+    const slotStartMin = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+    const slotEndMin = slotStartMin + Math.max(getTotalDurationMinutes(), 30);
+
+    return bookedList.some((entry) => {
+      if (typeof entry === "string") {
+        return entry === `${datePrefix}_${hourStr}`;
+      }
+      if (entry && entry.date === datePrefix) {
+        return slotStartMin < entry.endMin && slotEndMin > entry.startMin;
+      }
+      return false;
+    });
   }
 
   // Verifica se um determinado horário (ex: "09:00") colide com algum evento da Google Agenda
@@ -722,7 +907,7 @@ if (lightbox) {
   function isSlotOverlappingGoogleEvents(hourStr, datePrefix) {
     const parts = hourStr.split(":");
     const slotStartMin = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
-    const totalDurationMin = getTotalDurationMinutes();
+    const totalDurationMin = Math.max(getTotalDurationMinutes(), 30);
     const slotEndMin = slotStartMin + totalDurationMin;
 
     // Impede agendamento que ultrapasse o horário limite de atendimento
@@ -735,55 +920,57 @@ if (lightbox) {
 
     return events.some((ev) => {
       if (ev.allDay) return true;
-      // Colisão de intervalos de tempo: (StartA < EndB) e (EndA > StartB)
       return slotStartMin < ev.endMinutes && slotEndMin > ev.startMinutes;
     });
   }
 
   function selectDay(date) {
     state.selectedDate = date;
-    state.selectedTime = null; // reseta horário ao trocar o dia
-    googleCalendarSynced = false; // permite nova sincronização caso o dia mude
+    state.selectedTime = null;
+    googleCalendarSynced = false;
     if (btnNextFromCal) btnNextFromCal.disabled = true;
 
-    // Atualiza classe ativa no calendário
     renderCalendar();
 
-    // Atualiza cabeçalho de horários
     const dayName = WEEKDAYS_PT[date.getDay()];
     const dayStr = String(date.getDate()).padStart(2, "0");
     const monthStr = String(date.getMonth() + 1).padStart(2, "0");
     const isoDate = `${date.getFullYear()}-${monthStr}-${dayStr}`;
 
     if (calSelectedDayText) {
-      calSelectedDayText.textContent = `${dayName}, ${dayStr}/${monthStr}`;
+      calSelectedDayText.textContent = `${dayName}, ${dayStr}/${monthStr} (⏱ ${getTotalDurationFormatted()})`;
     }
 
     renderTimeSlots();
     updateDateTimeSummary();
-
-    // Dispara busca na Google Agenda em tempo real
-    fetchGoogleCalendarSlots(isoDate);
+    fetchGoogleCalendarSlots(isoDate, true);
   }
 
   // Gestão de Horários Ocupados / Bloqueados
   function getBookedSlots() {
     try {
       const data = localStorage.getItem("br_booked_slots");
-      return data ? JSON.parse(data) : [];
-    } catch (e) {
+      const parsed = data ? JSON.parse(data) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
       return [];
     }
   }
 
-  function saveBookedSlot(slotKey) {
+  function saveBookedSlot(datePrefix, startHour) {
     try {
       const slots = getBookedSlots();
-      if (!slots.includes(slotKey)) {
-        slots.push(slotKey);
+      const parts = startHour.split(":");
+      const startMin = parseInt(parts[0], 10) * 60 + parseInt(parts[1], 10);
+      const endMin = startMin + Math.max(getTotalDurationMinutes(), 30);
+      const exists = slots.some(
+        (item) => typeof item !== "string" && item.date === datePrefix && item.startMin === startMin && item.endMin === endMin
+      );
+      if (!exists) {
+        slots.push({ date: datePrefix, startMin, endMin });
         localStorage.setItem("br_booked_slots", JSON.stringify(slots));
       }
-    } catch (e) { }
+    } catch {}
   }
 
   function renderTimeSlots() {
@@ -795,38 +982,98 @@ if (lightbox) {
     const bookedList = getBookedSlots();
     const availableSlots = getAvailableHoursForDate(d);
 
-    availableSlots.forEach((hour) => {
-      const btn = document.createElement("button");
-      btn.type = "button";
-      btn.className = "slot-btn";
-      btn.textContent = hour;
+    if (isFetchingLiveSlots) {
+      const loadingBar = document.createElement("div");
+      loadingBar.className = "slots-loading-bar";
+      loadingBar.textContent = "⏳ Consultando disponibilidade em tempo real...";
+      calSlotsGrid.appendChild(loadingBar);
+    }
 
-      const slotKey = `${datePrefix}_${hour}`;
-      const isLocalBooked = bookedList.includes(slotKey);
-      const isGoogleBusy = isSlotOverlappingGoogleEvents(hour, datePrefix);
-      const isBooked = isLocalBooked || isGoogleBusy;
+    if (state.selectedTime) {
+      const banner = document.createElement("div");
+      banner.className = "selected-time-banner";
+      banner.textContent = `✓ Horário escolhido: ${state.selectedTime} às ${getSlotEndTime(state.selectedTime)} (${getTotalDurationFormatted()})`;
+      calSlotsGrid.appendChild(banner);
+    }
 
-      if (isBooked) {
-        btn.disabled = true;
-        btn.classList.add("slot-occupied");
-        btn.title = "Horário indisponível para o tempo total dos procedimentos";
-        btn.textContent = `${hour} (Ocupado)`;
-      } else {
-        if (state.selectedTime === hour) {
-          btn.classList.add("active");
+    const morning = availableSlots.filter((h) => parseInt(h.split(":")[0], 10) < 12);
+    const afternoon = availableSlots.filter((h) => parseInt(h.split(":")[0], 10) >= 12);
+
+    const groups = [
+      { label: "Manhã", dotClass: "morning", hours: morning },
+      { label: "Tarde / Noite", dotClass: "afternoon", hours: afternoon }
+    ];
+
+    groups.forEach((group) => {
+      if (!group.hours.length) return;
+      const groupWrap = document.createElement("div");
+      groupWrap.className = "slot-period-group";
+
+      const header = document.createElement("div");
+      header.className = "slot-period-header";
+      const dot = document.createElement("span");
+      dot.className = `period-dot ${group.dotClass}`;
+      const title = document.createElement("span");
+      title.className = "period-title";
+      title.textContent = group.label;
+      header.appendChild(dot);
+      header.appendChild(title);
+      groupWrap.appendChild(header);
+
+      const grid = document.createElement("div");
+      grid.className = "period-slots-grid";
+
+      group.hours.forEach((hour) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "slot-btn";
+
+        const isPast = isSlotPastToday(hour);
+        const isLocalBooked = isSlotLocallyBooked(hour, datePrefix, bookedList);
+        const isGoogleBusy = isSlotOverlappingGoogleEvents(hour, datePrefix);
+        const isBooked = isPast || isLocalBooked || isGoogleBusy;
+        const endTime = getSlotEndTime(hour);
+
+        const startSpan = document.createElement("span");
+        startSpan.className = "slot-start";
+        startSpan.textContent = hour;
+
+        const rangeSpan = document.createElement("span");
+        rangeSpan.className = "slot-range";
+        rangeSpan.textContent = isPast ? "Indisponível" : isBooked ? "Ocupado" : `até ${endTime}`;
+
+        btn.appendChild(startSpan);
+        btn.appendChild(rangeSpan);
+
+        if (isBooked || isFetchingLiveSlots) {
+          btn.disabled = true;
+          if (isBooked) {
+            btn.classList.add("slot-occupied");
+            btn.title = isPast
+              ? "Horário já encerrado para hoje"
+              : "Horário indisponível para o tempo total dos procedimentos";
+          }
+        } else {
+          btn.title = `Das ${hour} às ${endTime} (${getTotalDurationFormatted()})`;
+          if (state.selectedTime === hour) {
+            btn.classList.add("active");
+          }
+
+          btn.addEventListener("click", () => {
+            state.selectedTime = hour;
+            googleCalendarSynced = false;
+            clearStepError();
+            if (btnNextFromCal) btnNextFromCal.disabled = false;
+            renderTimeSlots();
+            updateDateTimeSummary();
+          });
         }
 
-        btn.addEventListener("click", () => {
-          state.selectedTime = hour;
-          calSlotsGrid.querySelectorAll(".slot-btn").forEach((b) => b.classList.remove("active"));
-          btn.classList.add("active");
+        grid.appendChild(btn);
+      });
 
-          if (btnNextFromCal) btnNextFromCal.disabled = false;
-          updateDateTimeSummary();
-        });
-      }
-
-      calSlotsGrid.appendChild(btn);
+      groupWrap.appendChild(grid);
+      calSlotsGrid.appendChild(groupWrap);
     });
   }
 
@@ -835,7 +1082,7 @@ if (lightbox) {
     if (state.selectedDate && state.selectedTime) {
       const d = state.selectedDate;
       const formatted = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
-      summaryDateTime.textContent = `${formatted} às ${state.selectedTime}`;
+      summaryDateTime.textContent = `${formatted} às ${state.selectedTime} até ${getSlotEndTime(state.selectedTime)}`;
     } else if (state.selectedDate) {
       const d = state.selectedDate;
       summaryDateTime.textContent = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")} (Escolha o horário)`;
@@ -846,29 +1093,30 @@ if (lightbox) {
 
   if (calPrevMonth) {
     calPrevMonth.addEventListener("click", () => {
-      viewDate.setMonth(viewDate.getMonth() - 1);
-      renderCalendar();
+      const now = new Date();
+      if (
+        viewDate.getFullYear() > now.getFullYear() ||
+        (viewDate.getFullYear() === now.getFullYear() && viewDate.getMonth() > now.getMonth())
+      ) {
+        viewDate = new Date(viewDate.getFullYear(), viewDate.getMonth() - 1, 1);
+        renderCalendar();
+      }
     });
   }
 
   if (calNextMonth) {
     calNextMonth.addEventListener("click", () => {
-      viewDate.setMonth(viewDate.getMonth() + 1);
+      viewDate = new Date(viewDate.getFullYear(), viewDate.getMonth() + 1, 1);
       renderCalendar();
     });
   }
 
-  // Inicializa o primeiro dia disponível padrão
+  // Inicializa o primeiro dia disponível (aberto todos os dias)
   function initDefaultDate() {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
-
-    // Encontrar o próximo dia de funcionamento (Terça a Sábado)
-    let candidate = new Date(today);
-    while (candidate.getDay() === 0 || candidate.getDay() === 1) {
-      candidate.setDate(candidate.getDate() + 1);
-    }
-    selectDay(candidate);
+    viewDate = new Date(today.getFullYear(), today.getMonth(), 1);
+    selectDay(new Date(today));
   }
 
   // 5. Máscara de Telefone / WhatsApp e CPF
@@ -939,9 +1187,10 @@ if (lightbox) {
   async function updateCardInstallments(bin) {
     if (!mpInstance || !installmentsSelect) return;
     try {
-      const s = SERVICES[state.serviceId] || SERVICES.cilios;
+      const sinal = getTotalSinal();
+      if (sinal <= 0) return;
       const installments = await mpInstance.getInstallments({
-        amount: String(s.sinal.toFixed(2)),
+        amount: String(sinal.toFixed(2)),
         bin: bin
       });
 
@@ -1103,7 +1352,6 @@ if (lightbox) {
     lastSyncTimestamp = now;
     isSyncingGoogleCalendar = true;
 
-    const service = SERVICES[state.serviceId] || SERVICES.cilios;
     const d = state.selectedDate;
     const year = d.getFullYear();
     const month = String(d.getMonth() + 1).padStart(2, "0");
@@ -1134,6 +1382,7 @@ if (lightbox) {
       statusEl.className = "badge-agenda-synced badge-agenda-syncing";
     }
 
+    const chosenTime = state.selectedTime;
     fetch(GOOGLE_CALENDAR_WEBHOOK_URL, {
       method: "POST",
       mode: "no-cors",
@@ -1149,17 +1398,13 @@ if (lightbox) {
           statusEl.textContent = "📅 Bloqueado na Google Agenda ✓";
           statusEl.className = "badge-agenda-synced badge-agenda-done";
         }
-        // Salva o horário como bloqueado
-        const bookedKey = `${isoDate}_${state.selectedTime}`;
-        saveBookedSlot(bookedKey);
-        console.log("✓ Evento registrado com sucesso na Google Agenda da dona!");
+        saveBookedSlot(isoDate, chosenTime);
       })
-      .catch((err) => {
+      .catch(() => {
         isSyncingGoogleCalendar = false;
         if (statusEl) {
           statusEl.textContent = "📅 Agendamento registrado";
         }
-        console.warn("Aviso na sincronização com Google Agenda:", err);
       });
   }
 
@@ -1239,8 +1484,8 @@ if (lightbox) {
       mpInstance = new MercadoPago(MP_PUBLIC_KEY, { locale: "pt-BR" });
     }
 
-    const s = SERVICES[state.serviceId] || SERVICES.cilios;
-    const amountStr = s.sinal.toFixed(2);
+    const sinal = getTotalSinal();
+    const amountStr = sinal.toFixed(2);
 
     if (btnPayCardText) {
       btnPayCardText.textContent = `Pagar Sinal de R$ ${amountStr.replace(".", ",")} no Cartão`;
@@ -1272,8 +1517,8 @@ if (lightbox) {
       const expMonth = expParts[0] ? expParts[0].trim().padStart(2, "0") : "";
       const expYearRaw = expParts[1] ? expParts[1].trim() : "";
 
-      if (!rawCardNumber || !rawCardholder || !expMonth || !expYearRaw || !rawCvv) {
-        alert("Por favor, preencha todos os campos do cartão.");
+      if (!rawCardNumber || rawCardNumber.length < 13 || !rawCardholder || !expMonth || !expYearRaw || !rawCvv || rawCvv.length < 3) {
+        showStepError("Por favor, preencha todos os campos do cartão corretamente.");
         if (btnPayCard) btnPayCard.disabled = false;
         if (btnPayCardText) btnPayCardText.textContent = "Tentar Novamente";
         if (btnPayCardSpinner) btnPayCardSpinner.style.display = "none";
@@ -1292,13 +1537,13 @@ if (lightbox) {
           if (paymentMethods && paymentMethods.results && paymentMethods.results.length > 0) {
             paymentMethodId = paymentMethods.results[0].id;
           }
-          const issuers = await mpInstance.getIssuers({ paymentMethodId, bin });
-          if (issuers && issuers.length > 0) {
-            issuerId = issuers[0].id;
+          if (paymentMethodId) {
+            const issuers = await mpInstance.getIssuers({ paymentMethodId, bin });
+            if (issuers && issuers.length > 0) {
+              issuerId = issuers[0].id;
+            }
           }
-        } catch (binErr) {
-          console.warn("Aviso ao buscar paymentMethod/issuer:", binErr);
-        }
+        } catch {}
       }
 
       // 2. Tokeniza o cartão diretamente com o SDK oficial do Mercado Pago
@@ -1314,20 +1559,17 @@ if (lightbox) {
         }
       };
 
-      console.log("Tokenizando cartão com payload:", {
-        ...tokenPayload,
-        cardNumber: "******" + rawCardNumber.slice(-4),
-        securityCode: "***"
-      });
-
       const tokenResult = await mpInstance.createCardToken(tokenPayload);
+
+      // Limpa imediatamente número do cartão e CVV do DOM após tokenização (PCI-DSS)
+      clearSensitiveCardInputs();
 
       if (!tokenResult || !tokenResult.id) {
         throw new Error("Não foi possível validar o número do cartão.");
       }
 
       const cardToken = tokenResult.id;
-      const s = SERVICES[state.serviceId] || SERVICES.cilios;
+      const serviceNames = getSelectedServicesNames();
 
       const response = await fetch("/api/process_payment", {
         method: "POST",
@@ -1336,10 +1578,9 @@ if (lightbox) {
         },
         body: JSON.stringify({
           paymentMethod: "card",
-          transactionAmount: s.sinal,
-          description: `Sinal Beauty Room - ${s.name}`,
+          serviceIds: state.serviceIds,
           token: cardToken,
-          installments: Number(installments) || 1,
+          installments: Math.min(12, Math.max(1, Number(installments) || 1)),
           paymentMethodId: paymentMethodId,
           issuerId: issuerId,
           payer: {
@@ -1367,19 +1608,15 @@ if (lightbox) {
         syncWithGoogleCalendar();
 
         if (btnPayCardText) btnPayCardText.textContent = "Pagamento Aprovado ✓";
-        if (btnPayCard) btnPayCard.style.display = "none"; // Oculta o botão de pagar
+        if (btnPayCard) btnPayCard.style.display = "none";
 
-        // Salva localmente o horário reservado para bloqueio imediato na tela
+        // Salva localmente o intervalo reservado para bloqueio imediato na tela
         const d = state.selectedDate;
-        const bookedKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}_${state.selectedTime}`;
-        saveBookedSlot(bookedKey);
+        const isoDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+        saveBookedSlot(isoDate, state.selectedTime);
 
         // Prepara e exibe o botão de envio de comprovante no WhatsApp
         setupCardWhatsAppButton(result.id);
-
-        setTimeout(() => {
-          alert(`🎉 Pagamento aprovado!\n\nSeu agendamento para ${s.name} foi confirmado com sucesso!\nClique no botão verde abaixo para enviar a confirmação no WhatsApp.`);
-        }, 800);
 
       } else {
         const errorDetail = result.error || "O pagamento não foi aprovado pelo banco emissor. Verifique os dados do cartão e tente novamente.";
@@ -1392,7 +1629,6 @@ if (lightbox) {
         if (btnPayCardText) btnPayCardText.textContent = "Tentar Novamente";
       }
     } catch (err) {
-      console.error("Erro na requisição de pagamento:", err);
       if (cardPaymentMessage) {
         cardPaymentMessage.className = "payment-feedback-msg error";
         cardPaymentMessage.textContent = `❌ ${err.message || "Falha na conexão ao processar o cartão. Tente novamente ou use o PIX."}`;
@@ -1411,24 +1647,27 @@ if (lightbox) {
     const btnCardWhatsAppConfirm = document.getElementById("btnCardWhatsAppConfirm");
     if (!cardSuccessCard || !btnCardWhatsAppConfirm) return;
 
-    const s = SERVICES[state.serviceId] || SERVICES.cilios;
+    const serviceNames = getSelectedServicesNames();
+    const total = getTotalPrice();
+    const sinal = getTotalSinal();
     const d = state.selectedDate;
     const formattedDate = `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
-    const formattedPrice = `R$ ${s.price.toFixed(2).replace(".", ",")}`;
-    const formattedSinal = `R$ ${s.sinal.toFixed(2).replace(".", ",")}`;
-    const formattedBalance = `R$ ${(s.price - s.sinal).toFixed(2).replace(".", ",")}`;
+    const formattedPrice = `R$ ${total.toFixed(2).replace(".", ",")}`;
+    const formattedSinal = `R$ ${sinal.toFixed(2).replace(".", ",")}`;
+    const formattedBalance = `R$ ${(total - sinal).toFixed(2).replace(".", ",")}`;
 
     const lines = [
-      "Ola, Thais! Acabei de realizar o pagamento do sinal pelo cartao de credito na Beauty Room.",
+      "Olá, Thais! Acabei de realizar o pagamento do sinal pelo cartão de crédito na Beauty Room.",
       "",
       `*Cliente:* ${state.clientName}`,
-      `*Procedimento:* ${s.name}`,
-      `*Data:* ${formattedDate} as ${state.selectedTime}`,
+      `*Procedimento(s):* ${serviceNames}`,
+      `*Duração Estimada:* ${getTotalDurationFormatted()}`,
+      `*Data:* ${formattedDate} às ${state.selectedTime}`,
       `*Valor Total:* ${formattedPrice}`,
-      `*Sinal Pago no Cartao:* ${formattedSinal} (ID: ${paymentId || "MP"})`,
+      `*Sinal Pago no Cartão:* ${formattedSinal} (ID: ${paymentId || "MP"})`,
       `*Saldo a pagar no dia:* ${formattedBalance}`,
       "",
-      "Poderia me confirmar o agendamento? Aguardo as orientacoes!"
+      "Poderia me confirmar o agendamento? Aguardo as orientações!"
     ];
 
     const message = lines.join("\n");

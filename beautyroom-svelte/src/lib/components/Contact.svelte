@@ -7,7 +7,7 @@
     <div class="section-kicker">ATENDIMENTO PERSONALIZADO</div>
     <h2>Pronta para valorizar seu <em>olhar?</em></h2>
     <p>Agende seu horário com antecedência e garanta uma experiência única e exclusiva no nosso estúdio em Mauá.</p>
-    <button type="button" class="button button-light" onclick={() => onOpenBooking('cilios')}>
+    <button type="button" class="button button-light" onclick={() => onOpenBooking('')}>
       Reservar Meu Horário <span>↗</span>
     </button>
   </div>

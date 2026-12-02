@@ -236,7 +236,7 @@
           <div class="service-symbol">✳</div>
           <h3>Extensão de cílios</h3>
           <p>Realce o olhar com um efeito que respeita seu estilo: do delicado ao mais marcante.</p>
-          <a href="#bookingModal" data-open-booking data-service="cilios"
+          <a href="#bookingModal" data-open-booking data-service="cilios-tradicionais"
             aria-label="Agendar extensão de cílios">Agendar <span>↗</span></a>
         </article>
         <article class="service-card service-featured">
@@ -244,7 +244,7 @@
           <div class="service-symbol">✧</div>
           <h3>Design de sobrancelhas</h3>
           <p>Harmonia e definição para valorizar o formato natural do seu rosto.</p>
-          <a href="#bookingModal" data-open-booking data-service="sobrancelhas"
+          <a href="#bookingModal" data-open-booking data-service="sobrancelha-design"
             aria-label="Agendar design de sobrancelhas">Agendar <span>↗</span></a>
         </article>
         <article class="service-card">
@@ -252,7 +252,7 @@
           <div class="service-symbol">✺</div>
           <h3>Manutenção</h3>
           <p>Cuidados para manter seus cílios bonitos e o resultado sempre em dia.</p>
-          <a href="#bookingModal" data-open-booking data-service="manutencao" aria-label="Agendar manutenção">Agendar
+          <a href="#bookingModal" data-open-booking data-service="cilios-manutencao" aria-label="Agendar manutenção">Agendar
             <span>↗</span></a>
         </article>
 
@@ -465,6 +465,10 @@
 
       <!-- Corpo com as Etapas -->
       <div class="booking-body">
+        <div class="step-error-banner" id="bookingStepError" role="alert" style="display: none;">
+          <span id="bookingStepErrorText"></span>
+          <button type="button" class="step-error-close" id="bookingStepErrorClose" aria-label="Fechar aviso">×</button>
+        </div>
 
         <!-- ETAPA 1: Seleção de Procedimento Organizado por Categorias -->
         <div class="booking-step active" data-step="1">
@@ -496,11 +500,12 @@
 
               <div class="category-items-panel">
                 <div class="category-items-grid">
-                  <label class="service-item-card selected" data-service-id="cilios-tradicionais">
-                    <input type="radio" name="bookingService" value="cilios-tradicionais" checked>
+                  <label class="service-item-card" data-service-id="cilios-tradicionais">
+                    <input type="checkbox" name="bookingService" value="cilios-tradicionais">
                     <div class="item-card-inner">
                       <div class="item-card-header">
                         <div class="item-name-wrap">
+                          <span class="item-checkbox" aria-hidden="true"></span>
                           <span class="item-symbol">✨</span>
                           <span class="item-name">Cílios Tradicionais e Tendências</span>
                         </div>
@@ -518,7 +523,7 @@
                   </label>
 
                   <label class="service-item-card" data-service-id="cilios-express">
-                    <input type="radio" name="bookingService" value="cilios-express">
+                    <input type="checkbox" name="bookingService" value="cilios-express">
                     <div class="item-card-inner">
                       <div class="item-card-header">
                         <div class="item-name-wrap">
@@ -539,7 +544,7 @@
                   </label>
 
                   <label class="service-item-card" data-service-id="cilios-manutencao">
-                    <input type="radio" name="bookingService" value="cilios-manutencao">
+                    <input type="checkbox" name="bookingService" value="cilios-manutencao">
                     <div class="item-card-inner">
                       <div class="item-card-header">
                         <div class="item-name-wrap">
@@ -560,7 +565,7 @@
                   </label>
 
                   <label class="service-item-card" data-service-id="cilios-lash-lifting">
-                    <input type="radio" name="bookingService" value="cilios-lash-lifting">
+                    <input type="checkbox" name="bookingService" value="cilios-lash-lifting">
                     <div class="item-card-inner">
                       <div class="item-card-header">
                         <div class="item-name-wrap">
@@ -604,7 +609,7 @@
               <div class="category-items-panel">
                 <div class="category-items-grid">
                   <label class="service-item-card" data-service-id="sobrancelha-design">
-                    <input type="radio" name="bookingService" value="sobrancelha-design">
+                    <input type="checkbox" name="bookingService" value="sobrancelha-design">
                     <div class="item-card-inner">
                       <div class="item-card-header">
                         <div class="item-name-wrap">
@@ -625,7 +630,7 @@
                   </label>
 
                   <label class="service-item-card" data-service-id="sobrancelha-henna">
-                    <input type="radio" name="bookingService" value="sobrancelha-henna">
+                    <input type="checkbox" name="bookingService" value="sobrancelha-henna">
                     <div class="item-card-inner">
                       <div class="item-card-header">
                         <div class="item-name-wrap">
@@ -646,7 +651,7 @@
                   </label>
 
                   <label class="service-item-card" data-service-id="sobrancelha-reconstrucao">
-                    <input type="radio" name="bookingService" value="sobrancelha-reconstrucao">
+                    <input type="checkbox" name="bookingService" value="sobrancelha-reconstrucao">
                     <div class="item-card-inner">
                       <div class="item-card-header">
                         <div class="item-name-wrap">
@@ -667,7 +672,7 @@
                   </label>
 
                   <label class="service-item-card" data-service-id="sobrancelha-brow-lamination">
-                    <input type="radio" name="bookingService" value="sobrancelha-brow-lamination">
+                    <input type="checkbox" name="bookingService" value="sobrancelha-brow-lamination">
                     <div class="item-card-inner">
                       <div class="item-card-header">
                         <div class="item-name-wrap">
@@ -688,7 +693,7 @@
                   </label>
 
                   <label class="service-item-card" data-service-id="sobrancelha-micropigmentacao">
-                    <input type="radio" name="bookingService" value="sobrancelha-micropigmentacao">
+                    <input type="checkbox" name="bookingService" value="sobrancelha-micropigmentacao">
                     <div class="item-card-inner">
                       <div class="item-card-header">
                         <div class="item-name-wrap">
@@ -732,7 +737,7 @@
               <div class="category-items-panel">
                 <div class="category-items-grid">
                   <label class="service-item-card" data-service-id="labios-spa-lips">
-                    <input type="radio" name="bookingService" value="labios-spa-lips">
+                    <input type="checkbox" name="bookingService" value="labios-spa-lips">
                     <div class="item-card-inner">
                       <div class="item-card-header">
                         <div class="item-name-wrap">
@@ -753,7 +758,7 @@
                   </label>
 
                   <label class="service-item-card" data-service-id="labios-buco">
-                    <input type="radio" name="bookingService" value="labios-buco">
+                    <input type="checkbox" name="bookingService" value="labios-buco">
                     <div class="item-card-inner">
                       <div class="item-card-header">
                         <div class="item-name-wrap">
@@ -774,7 +779,7 @@
                   </label>
 
                   <label class="service-item-card" data-service-id="labios-hidracolor">
-                    <input type="radio" name="bookingService" value="labios-hidracolor">
+                    <input type="checkbox" name="bookingService" value="labios-hidracolor">
                     <div class="item-card-inner">
                       <div class="item-card-header">
                         <div class="item-name-wrap">
@@ -795,7 +800,7 @@
                   </label>
 
                   <label class="service-item-card" data-service-id="labios-micropigmentacao">
-                    <input type="radio" name="bookingService" value="labios-micropigmentacao">
+                    <input type="checkbox" name="bookingService" value="labios-micropigmentacao">
                     <div class="item-card-inner">
                       <div class="item-card-header">
                         <div class="item-name-wrap">
@@ -821,7 +826,7 @@
             <!-- Categoria 4: Combo Cílios + Sobrancelhas (Botão Direto) -->
             <div class="category-block combo-block" data-cat="combo">
               <button type="button" class="category-float-btn combo-float-btn" data-select-direct="combo-cilios-sobrancelhas">
-                <input type="radio" name="bookingService" value="combo-cilios-sobrancelhas" style="position: absolute; opacity: 0; pointer-events: none;">
+                <input type="checkbox" name="bookingService" value="combo-cilios-sobrancelhas" style="position: absolute; opacity: 0; pointer-events: none;">
                 <div class="cat-btn-left">
                   <span class="cat-icon-badge">⭐</span>
                   <div class="cat-info">
@@ -846,9 +851,9 @@
           <div class="booking-footer">
             <div class="footer-summary">
               <span>Selecionado:</span>
-              <strong id="summaryServiceName">Cílios Tradicionais e Tendências</strong>
+              <strong id="summaryServiceName">Nenhum procedimento selecionado</strong>
             </div>
-            <button type="button" class="btn-step btn-next" data-go-step="2">
+            <button type="button" class="btn-step btn-next" id="btnNextFromServices" data-go-step="2" disabled>
               Escolher Data e Horário <span>→</span>
             </button>
           </div>
@@ -920,11 +925,11 @@
             <div class="form-grid">
               <div class="form-field">
                 <label for="clientName">Seu nome completo *</label>
-                <input type="text" id="clientName" placeholder="Ex: Mariana Silva" required autocomplete="name">
+                <input type="text" id="clientName" placeholder="Ex: Mariana Silva" maxlength="60" required autocomplete="name">
               </div>
               <div class="form-field">
                 <label for="clientPhone">Seu WhatsApp *</label>
-                <input type="tel" id="clientPhone" placeholder="(11) 98481-4153" required autocomplete="tel"
+                <input type="tel" id="clientPhone" placeholder="(11) 98481-4153" required autocomplete="tel" inputmode="tel"
                   maxlength="15">
               </div>
             </div>
@@ -932,17 +937,17 @@
             <div class="form-grid">
               <div class="form-field">
                 <label for="clientEmail">Seu E-mail * <small>(para envio do comprovante)</small></label>
-                <input type="email" id="clientEmail" placeholder="mariana@exemplo.com" required autocomplete="email">
+                <input type="email" id="clientEmail" placeholder="mariana@exemplo.com" maxlength="100" required autocomplete="email">
               </div>
               <div class="form-field">
                 <label for="clientCpf">Seu CPF * <small>(exigido pelo banco para nota/pagamento)</small></label>
-                <input type="text" id="clientCpf" placeholder="000.000.000-00" maxlength="14" required autocomplete="off">
+                <input type="text" id="clientCpf" placeholder="000.000.000-00" maxlength="14" inputmode="numeric" required autocomplete="off">
               </div>
             </div>
 
             <div class="form-field">
               <label for="clientNotes">Observações ou dúvidas (opcional)</label>
-              <textarea id="clientNotes" rows="2"
+              <textarea id="clientNotes" rows="2" maxlength="200"
                 placeholder="Ex: Primeira vez no estúdio, tenho preferência por efeito bem natural..."></textarea>
             </div>
 
@@ -1090,7 +1095,7 @@
                   </div>
                   <div class="form-field">
                     <label for="formCheckoutCard__securityCode">CVV / Cód. Segurança *</label>
-                    <input type="password" id="formCheckoutCard__securityCode" placeholder="123" maxlength="4" autocomplete="cc-csc" required>
+                    <input type="password" id="formCheckoutCard__securityCode" placeholder="123" maxlength="4" inputmode="numeric" autocomplete="off" required>
                   </div>
                 </div>
 

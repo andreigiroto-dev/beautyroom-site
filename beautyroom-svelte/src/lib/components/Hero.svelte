@@ -50,7 +50,7 @@
 
     <div class="hero-actions">
       <!-- [NOVO BOTÃO EM DESTAQUE - GLOW DOURADO EDITORIAL] -->
-      <button type="button" class="hero-cta-glow" onclick={() => onOpenBooking('cilios')}>
+      <button type="button" class="hero-cta-glow" onclick={() => onOpenBooking('')}>
         <span class="cta-glow-shine"></span>
         <div class="cta-glow-content">
           <span class="cta-glow-main">✨ Reservar Meu Horário <span class="cta-arrow">↗</span></span>
