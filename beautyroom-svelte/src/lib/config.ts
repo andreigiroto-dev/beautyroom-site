@@ -280,4 +280,4 @@ export const PIX_CONFIG = {
   beneficiaryDisplay: 'Thais Leite Pessoa'
 };
 
-export const MP_PUBLIC_KEY = 'TEST-35039ce6-933f-4f5d-954a-d5d72d91cfba';
+export const MP_PUBLIC_KEY = 'APP_USR-7ddbc7dd-f7c5-45db-8b30-c20110ff6662';
