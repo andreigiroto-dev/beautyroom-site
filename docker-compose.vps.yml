@@ -1,6 +1,6 @@
 # =============================================================================
 # Beauty Room — Produção VPS (Hostinger KVM + Traefik + Cloudflare)
-# Padrão isolado em /opt/apps/beautyroom sem impactar demais aplicações
+# 100% Docker Secrets + GitHub Secrets (ZERO arquivo .env em produção!)
 # Subir: docker compose -f docker-compose.vps.yml up -d --build
 # =============================================================================
 
@@ -22,18 +22,20 @@ services:
     mem_limit: 384m
     # Exposto apenas em localhost (tráfego público passa exclusivamente por Cloudflare -> Traefik)
     ports:
-      - "127.0.0.1:${BEAUTYROOM_PORT:-3005}:3000"
+      - "127.0.0.1:3005:3000"
+    # Apenas configurações NÃO-sensíveis em environment; segredos vão via Docker Secrets (/run/secrets)
     environment:
       - NODE_ENV=production
       - HOST=0.0.0.0
       - PORT=3000
       - BODY_SIZE_LIMIT=1M
-      - ORIGIN=${ORIGIN:-https://www.beautyroom.com.br}
+      - ORIGIN=https://www.beautyroom.com.br
       - PROTOCOL_HEADER=x-forwarded-proto
       - HOST_HEADER=host
       - ADDRESS_HEADER=cf-connecting-ip
       - XFF_DEPTH=1
-      - MP_ACCESS_TOKEN=${MP_ACCESS_TOKEN:-}
+    secrets:
+      - mp_access_token
     networks:
       - beautyroom_net
     labels:
@@ -60,7 +62,7 @@ services:
       - "traefik.http.routers.beautyroom-www.rule=Host(`www.beautyroom.com.br`)"
       - "traefik.http.routers.beautyroom-www.entrypoints=websecure"
       - "traefik.http.routers.beautyroom-www.tls=true"
-      - "traefik.http.routers.beautyroom-www.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.routers.beautyroom-www.tls.certresolver=letsencrypt"
       - "traefik.http.routers.beautyroom-www.service=beautyroom"
       - "traefik.http.routers.beautyroom-www.middlewares=cloudflare-only@file,beautyroom-ratelimit"
 
@@ -68,7 +70,7 @@ services:
       - "traefik.http.routers.beautyroom-pay.rule=Host(`www.beautyroom.com.br`) && Path(`/api/process_payment`)"
       - "traefik.http.routers.beautyroom-pay.entrypoints=websecure"
       - "traefik.http.routers.beautyroom-pay.tls=true"
-      - "traefik.http.routers.beautyroom-pay.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.routers.beautyroom-pay.tls.certresolver=letsencrypt"
       - "traefik.http.routers.beautyroom-pay.service=beautyroom"
       - "traefik.http.routers.beautyroom-pay.priority=100"
       - "traefik.http.routers.beautyroom-pay.middlewares=cloudflare-only@file,beautyroom-pay-ratelimit"
@@ -77,7 +79,7 @@ services:
       - "traefik.http.routers.beautyroom-apex.rule=Host(`beautyroom.com.br`)"
       - "traefik.http.routers.beautyroom-apex.entrypoints=websecure"
       - "traefik.http.routers.beautyroom-apex.tls=true"
-      - "traefik.http.routers.beautyroom-apex.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.routers.beautyroom-apex.tls.certresolver=letsencrypt"
       - "traefik.http.routers.beautyroom-apex.service=beautyroom"
       - "traefik.http.routers.beautyroom-apex.middlewares=cloudflare-only@file,beautyroom-to-www"
     healthcheck:
@@ -91,6 +93,10 @@ services:
       options:
         max-size: "10m"
         max-file: "5"
+
+secrets:
+  mp_access_token:
+    file: /etc/beautyroom/secrets/mp_access_token
 
 networks:
   beautyroom_net:

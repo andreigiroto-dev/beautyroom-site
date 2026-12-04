@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import fs from 'node:fs';
 import { SERVICES } from '$lib/config';
 import {
   isValidCPF,
@@ -8,8 +9,25 @@ import {
 } from '$lib/security';
 import type { RequestHandler } from './$types';
 
+const DOCKER_SECRET_PATH = '/run/secrets/mp_access_token';
+
+function readMercadoPagoToken(): string {
+  try {
+    if (fs.existsSync(DOCKER_SECRET_PATH)) {
+      const secretVal = fs.readFileSync(DOCKER_SECRET_PATH, 'utf8').trim();
+      if (secretVal) return secretVal;
+    }
+  } catch {
+    // Fallback silencioso para variável de ambiente em dev local
+  }
+  return (
+    (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
+      ?.MP_ACCESS_TOKEN?.trim() || ''
+  );
+}
+
 export const POST: RequestHandler = async ({ request }) => {
-  const MP_ACCESS_TOKEN = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.MP_ACCESS_TOKEN;
+  const MP_ACCESS_TOKEN = readMercadoPagoToken();
 
   if (!MP_ACCESS_TOKEN) {
     return json(

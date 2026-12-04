@@ -1,4 +1,4 @@
-name: Deploy Beauty Room (VPS Docker + Traefik)
+name: Deploy Beauty Room (VPS Docker Secrets + Traefik)
 
 on:
   push:
@@ -35,28 +35,41 @@ jobs:
         run: npm run build
 
   deploy:
-    name: Deploy na VPS Hostinger (/opt/apps/beautyroom)
+    name: Deploy Seguro na VPS Hostinger (/opt/apps/beautyroom)
     needs: validate
     runs-on: ubuntu-latest
     steps:
-      - name: Deploy seguro via SSH + Docker Compose
+      - name: Deploy via SSH com Docker Secrets (sem arquivo .env)
         uses: appleboy/ssh-action@v1.2.2
+        env:
+          MP_ACCESS_TOKEN: ${{ secrets.MP_ACCESS_TOKEN }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: 22
+          envs: MP_ACCESS_TOKEN
           script_stop: true
           script: |
             set -euo pipefail
-            cd /opt/apps/beautyroom
 
-            echo "==> Atualizando repositório da branch main..."
+            echo "==> Garantindo pasta segura de Docker Secrets (sem .env)..."
+            install -d -m 0750 -o root -g 1000 /etc/beautyroom/secrets
+            rm -f /opt/apps/beautyroom/.env /opt/apps/beautyroom/beautyroom-svelte/.env
+
+            # Grava o segredo apenas no arquivo restrito do Docker Secret (montado em /run/secrets/mp_access_token)
+            umask 0377
+            printf '%s' "${MP_ACCESS_TOKEN:-}" > /etc/beautyroom/secrets/mp_access_token
+            chown 1000:1000 /etc/beautyroom/secrets/mp_access_token
+            chmod 0400 /etc/beautyroom/secrets/mp_access_token
+
+            echo "==> Atualizando repositório /opt/apps/beautyroom (branch main)..."
+            cd /opt/apps/beautyroom
             git fetch origin main
             git checkout main
             git pull --ff-only origin main
 
-            echo "==> Reconstruindo e reiniciando apenas o container beautyroom-web..."
+            echo "==> Reconstruindo e reiniciando apenas beautyroom-web..."
             docker compose -f docker-compose.vps.yml up -d --build --remove-orphans
 
             echo "==> Aguardando healthcheck ficar saudável..."
@@ -64,7 +77,7 @@ jobs:
               STATUS=$(docker inspect --format='{{.State.Health.Status}}' beautyroom-web 2>/dev/null || echo "starting")
               echo "Tentativa $i: status=$STATUS"
               if [ "$STATUS" = "healthy" ]; then
-                echo "✓ beautyroom-web online e saudável!"
+                echo "✓ beautyroom-web online e saudável (zero .env, Docker Secrets ativo)!"
                 docker image prune -f >/dev/null 2>&1 || true
                 exit 0
               fi
