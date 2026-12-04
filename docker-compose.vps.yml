@@ -1,0 +1,98 @@
+# =============================================================================
+# Beauty Room — Produção VPS (Hostinger KVM + Traefik + Cloudflare)
+# Padrão isolado em /opt/apps/beautyroom sem impactar demais aplicações
+# Subir: docker compose -f docker-compose.vps.yml up -d --build
+# =============================================================================
+
+services:
+  beautyroom-web:
+    build:
+      context: ./beautyroom-svelte
+      dockerfile: Dockerfile
+    container_name: beautyroom-web
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=32m
+    pids_limit: 128
+    mem_limit: 384m
+    # Exposto apenas em localhost (tráfego público passa exclusivamente por Cloudflare -> Traefik)
+    ports:
+      - "127.0.0.1:${BEAUTYROOM_PORT:-3005}:3000"
+    environment:
+      - NODE_ENV=production
+      - HOST=0.0.0.0
+      - PORT=3000
+      - BODY_SIZE_LIMIT=1M
+      - ORIGIN=${ORIGIN:-https://www.beautyroom.com.br}
+      - PROTOCOL_HEADER=x-forwarded-proto
+      - HOST_HEADER=host
+      - ADDRESS_HEADER=cf-connecting-ip
+      - XFF_DEPTH=1
+      - MP_ACCESS_TOKEN=${MP_ACCESS_TOKEN:-}
+    networks:
+      - beautyroom_net
+    labels:
+      - "traefik.enable=true"
+      - "traefik.docker.network=beautyroom_net"
+
+      # Serviço backend interno (SvelteKit adapter-node na porta 3000)
+      - "traefik.http.services.beautyroom.loadbalancer.server.port=3000"
+
+      # Middlewares de Rate Limit (geral e estrito para pagamentos) + Redirect canônico para www
+      - "traefik.http.middlewares.beautyroom-ratelimit.rateLimit.average=80"
+      - "traefik.http.middlewares.beautyroom-ratelimit.rateLimit.burst=160"
+      - "traefik.http.middlewares.beautyroom-ratelimit.rateLimit.period=1m"
+
+      - "traefik.http.middlewares.beautyroom-pay-ratelimit.rateLimit.average=10"
+      - "traefik.http.middlewares.beautyroom-pay-ratelimit.rateLimit.burst=15"
+      - "traefik.http.middlewares.beautyroom-pay-ratelimit.rateLimit.period=1m"
+
+      - "traefik.http.middlewares.beautyroom-to-www.redirectregex.regex=^https://beautyroom\\.com\\.br/(.*)"
+      - "traefik.http.middlewares.beautyroom-to-www.redirectregex.replacement=https://www.beautyroom.com.br/$${1}"
+      - "traefik.http.middlewares.beautyroom-to-www.redirectregex.permanent=true"
+
+      # Router 1: Domínio canônico (www.beautyroom.com.br) — exige origem Cloudflare + rate limit
+      - "traefik.http.routers.beautyroom-www.rule=Host(`www.beautyroom.com.br`)"
+      - "traefik.http.routers.beautyroom-www.entrypoints=websecure"
+      - "traefik.http.routers.beautyroom-www.tls=true"
+      - "traefik.http.routers.beautyroom-www.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.routers.beautyroom-www.service=beautyroom"
+      - "traefik.http.routers.beautyroom-www.middlewares=cloudflare-only@file,beautyroom-ratelimit"
+
+      # Router 2: Rota de pagamento com rate limit estrito
+      - "traefik.http.routers.beautyroom-pay.rule=Host(`www.beautyroom.com.br`) && Path(`/api/process_payment`)"
+      - "traefik.http.routers.beautyroom-pay.entrypoints=websecure"
+      - "traefik.http.routers.beautyroom-pay.tls=true"
+      - "traefik.http.routers.beautyroom-pay.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.routers.beautyroom-pay.service=beautyroom"
+      - "traefik.http.routers.beautyroom-pay.priority=100"
+      - "traefik.http.routers.beautyroom-pay.middlewares=cloudflare-only@file,beautyroom-pay-ratelimit"
+
+      # Router 3: Domínio raiz (beautyroom.com.br) -> redireciona 301 para www.beautyroom.com.br
+      - "traefik.http.routers.beautyroom-apex.rule=Host(`beautyroom.com.br`)"
+      - "traefik.http.routers.beautyroom-apex.entrypoints=websecure"
+      - "traefik.http.routers.beautyroom-apex.tls=true"
+      - "traefik.http.routers.beautyroom-apex.tls.certresolver=${TRAEFIK_CERTRESOLVER:-letsencrypt}"
+      - "traefik.http.routers.beautyroom-apex.service=beautyroom"
+      - "traefik.http.routers.beautyroom-apex.middlewares=cloudflare-only@file,beautyroom-to-www"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health || exit 1"]
+      interval: 25s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+
+networks:
+  beautyroom_net:
+    name: beautyroom_net
+    driver: bridge

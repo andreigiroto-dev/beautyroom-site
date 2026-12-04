@@ -1,0 +1,63 @@
+# =============================================================================
+# .gitignore Raiz - Beauty Room (Proteção rigorosa contra vazamento de segredos)
+# =============================================================================
+
+# Variáveis de ambiente e segredos (NUNCA subir ao repositório)
+.env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
+!.env.test
+!**/.env.test
+
+# Chaves privadas, certificados e credenciais SSH/SSL
+*.pem
+*.key
+*.crt
+*.csr
+*.p12
+*.pfx
+*.jks
+id_rsa
+id_rsa.pub
+id_ed25519
+id_ed25519.pub
+*.ppk
+.ssh/
+
+# Dependências e builds
+node_modules/
+**/node_modules/
+build/
+**/build/
+dist/
+**/dist/
+.svelte-kit/
+**/.svelte-kit/
+.output/
+**/.output/
+.vercel/
+**/.vercel/
+.netlify/
+.wrangler/
+
+# Logs e arquivos temporários
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+.cache/
+tmp/
+temp/
+
+# Arquivos de Sistema Operacional e IDEs
+.DS_Store
+Thumbs.db
+desktop.ini
+*.swp
+*.swo
+.idea/
+vite.config.js.timestamp-*
+vite.config.ts.timestamp-*
