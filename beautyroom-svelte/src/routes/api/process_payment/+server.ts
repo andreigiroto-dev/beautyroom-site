@@ -26,6 +26,20 @@ function readMercadoPagoToken(): string {
   );
 }
 
+const REJECTION_MESSAGES: Record<string, string> = {
+  cc_rejected_bad_filled_card_number: 'Número do cartão incorreto. Revise os dígitos informados.',
+  cc_rejected_bad_filled_date: 'Data de validade do cartão incorreta.',
+  cc_rejected_bad_filled_security_code: 'Código de segurança (CVV) incorreto.',
+  cc_rejected_bad_filled_other: 'Verifique os dados do cartão preenchidos.',
+  cc_rejected_insufficient_amount: 'Saldo ou limite insuficiente no cartão.',
+  cc_rejected_call_for_authorize: 'Autorize o pagamento junto ao seu banco emissor ou tente via PIX.',
+  cc_rejected_card_disabled: 'Cartão desativado para compras online. Contate seu banco ou use PIX.',
+  cc_rejected_high_risk: 'Pagamento recusado por segurança. Tente outro cartão ou finalize via PIX.',
+  cc_rejected_max_attempts: 'Limite de tentativas atingido para este cartão. Utilize outro cartão ou PIX.',
+  cc_rejected_duplicated_payment: 'Já existe um pagamento idêntico recente para este valor.',
+  cc_rejected_invalid_installments: 'Quantidade de parcelas não permitida para este cartão.'
+};
+
 export const POST: RequestHandler = async ({ request }) => {
   const MP_ACCESS_TOKEN = readMercadoPagoToken();
 
@@ -45,6 +59,7 @@ export const POST: RequestHandler = async ({ request }) => {
       installments,
       paymentMethodId,
       issuerId,
+      deviceId,
       payer
     } = body ?? {};
 
@@ -133,25 +148,58 @@ export const POST: RequestHandler = async ({ request }) => {
         ? crypto.randomUUID()
         : `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
 
+    const mpHeaders: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${MP_ACCESS_TOKEN}`,
+      'X-Idempotency-Key': idempotencyKey
+    };
+
+    if (typeof deviceId === 'string' && /^[a-zA-Z0-9._:-]{6,128}$/.test(deviceId.trim())) {
+      mpHeaders['X-meli-session-id'] = deviceId.trim();
+    }
+
     const mpRes = await fetch('https://api.mercadopago.com/v1/payments', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${MP_ACCESS_TOKEN}`,
-        'X-Idempotency-Key': idempotencyKey
-      },
+      headers: mpHeaders,
       body: JSON.stringify(paymentPayload)
     });
 
     const paymentData = await mpRes.json();
 
     if (!mpRes.ok) {
+      const causeCodes = Array.isArray(paymentData?.cause)
+        ? paymentData.cause.map((c: { code?: unknown }) => c?.code).filter(Boolean)
+        : [];
+      console.warn('[MP] Payment API error:', {
+        httpStatus: mpRes.status,
+        error: paymentData?.error,
+        causeCodes
+      });
       return json(
         {
           error: 'Pagamento não autorizado. Verifique os dados informados ou tente via PIX.'
         },
         { status: mpRes.status >= 400 && mpRes.status < 500 ? 400 : 502 }
       );
+    }
+
+    if (paymentData.status === 'rejected') {
+      const detail = String(paymentData.status_detail || '');
+      console.warn('[MP] Payment rejected:', {
+        paymentId: paymentData.id,
+        statusDetail: detail,
+        paymentMethodId: paymentData.payment_method_id
+      });
+      return json({
+        id: paymentData.id,
+        status: paymentData.status,
+        status_detail: detail,
+        payment_method_id: paymentData.payment_method_id,
+        transaction_amount: paymentData.transaction_amount,
+        error:
+          REJECTION_MESSAGES[detail] ||
+          'Pagamento recusado pelo banco emissor. Tente outro cartão ou finalize via PIX.'
+      });
     }
 
     return json({

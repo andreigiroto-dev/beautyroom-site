@@ -664,7 +664,8 @@
         cardExpirationMonth: expM.padStart(2, "0"),
         cardExpirationYear: expY,
         securityCode: cleanCvv,
-        identification: { type: "CPF", number: clientCpf.replace(/\D/g, "") },
+        identificationType: "CPF",
+        identificationNumber: clientCpf.replace(/\D/g, ""),
       });
 
       // Limpa CVV e número do cartão imediatamente após tokenização (boas práticas PCI-DSS)
@@ -673,6 +674,11 @@
 
       if (!tokenRes?.id)
         throw new Error("Não foi possível validar os dados do cartão.");
+
+      const deviceId =
+        typeof window !== "undefined" && typeof (window as any).MP_DEVICE_SESSION_ID === "string"
+          ? (window as any).MP_DEVICE_SESSION_ID
+          : undefined;
 
       const res = await fetch("/api/process_payment", {
         method: "POST",
@@ -684,6 +690,7 @@
           installments: Math.min(12, Math.max(1, Number(installments) || 1)),
           paymentMethodId,
           issuerId,
+          deviceId,
           payer: {
             email: clientEmail,
             firstName: clientName.split(" ")[0],
