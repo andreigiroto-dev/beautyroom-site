@@ -11,6 +11,8 @@
 !**/.env.example
 !.env.test
 !**/.env.test
+_credenciais_locais/
+**/_credenciais_locais/
 
 # Chaves privadas, certificados e credenciais SSH/SSL
 *.pem

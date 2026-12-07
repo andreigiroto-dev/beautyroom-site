@@ -4,6 +4,8 @@ build
 .env
 .env.*
 !.env.example
+_credenciais_locais
+**/_credenciais_locais
 .git
 .vercel
 *.log
