@@ -6,9 +6,11 @@ import { readSecret } from './secrets';
 
 export const CLIENT_COOKIE_NAME = 'br_session';
 export const ADMIN_COOKIE_NAME = 'br_admin_session';
+export const ADMIN_PENDING_COOKIE_NAME = 'br_admin_2fa';
 
 const CLIENT_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 dias
 const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 horas
+const ADMIN_PENDING_TTL_MS = 5 * 60 * 1000; // 5 minutos para digitar o código 2FA
 
 const SCRYPT_KEYLEN = 64;
 const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1 };
@@ -115,13 +117,19 @@ function isProductionEnv(): boolean {
 
 export async function createSession(
   cookies: Cookies,
-  role: 'client' | 'admin',
-  userId?: ObjectId | null
+  role: 'client' | 'admin' | 'admin_2fa_pending',
+  userId?: ObjectId | null,
+  adminUsername?: string | null
 ): Promise<void> {
   const { sessions } = await getCollections();
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = sha256Hex(rawToken);
-  const ttlMs = role === 'admin' ? ADMIN_SESSION_TTL_MS : CLIENT_SESSION_TTL_MS;
+  const ttlMs =
+    role === 'admin'
+      ? ADMIN_SESSION_TTL_MS
+      : role === 'admin_2fa_pending'
+        ? ADMIN_PENDING_TTL_MS
+        : CLIENT_SESSION_TTL_MS;
   const now = new Date();
   const expiresAt = new Date(now.getTime() + ttlMs);
 
@@ -129,11 +137,18 @@ export async function createSession(
     tokenHash,
     role,
     userId: userId ?? null,
+    adminUsername: adminUsername ?? null,
     expiresAt,
     createdAt: now
   });
 
-  const cookieName = role === 'admin' ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME;
+  const cookieName =
+    role === 'admin'
+      ? ADMIN_COOKIE_NAME
+      : role === 'admin_2fa_pending'
+        ? ADMIN_PENDING_COOKIE_NAME
+        : CLIENT_COOKIE_NAME;
+
   cookies.set(cookieName, rawToken, {
     path: '/',
     httpOnly: true,
@@ -143,8 +158,16 @@ export async function createSession(
   });
 }
 
-export async function destroySession(cookies: Cookies, role: 'client' | 'admin'): Promise<void> {
-  const cookieName = role === 'admin' ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME;
+export async function destroySession(
+  cookies: Cookies,
+  role: 'client' | 'admin' | 'admin_2fa_pending'
+): Promise<void> {
+  const cookieName =
+    role === 'admin'
+      ? ADMIN_COOKIE_NAME
+      : role === 'admin_2fa_pending'
+        ? ADMIN_PENDING_COOKIE_NAME
+        : CLIENT_COOKIE_NAME;
   const rawToken = cookies.get(cookieName);
   cookies.delete(cookieName, { path: '/' });
 
@@ -155,6 +178,19 @@ export async function destroySession(cookies: Cookies, role: 'client' | 'admin')
   } catch {
     // Silencioso se o banco não estiver disponível durante logout
   }
+}
+
+export async function getPendingAdmin2faUsername(cookies: Cookies): Promise<string | null> {
+  const rawToken = cookies.get(ADMIN_PENDING_COOKIE_NAME);
+  if (!rawToken || !/^[a-f0-9]{64}$/.test(rawToken)) return null;
+
+  const { sessions } = await getCollections();
+  const session = await sessions.findOne({
+    tokenHash: sha256Hex(rawToken),
+    role: 'admin_2fa_pending',
+    expiresAt: { $gt: new Date() }
+  });
+  return session?.adminUsername || null;
 }
 
 export async function getAuthenticatedClient(cookies: Cookies): Promise<UserDoc | null> {
@@ -173,17 +209,36 @@ export async function getAuthenticatedClient(cookies: Cookies): Promise<UserDoc 
   return user || null;
 }
 
-export async function isAuthenticatedAdmin(cookies: Cookies): Promise<boolean> {
+export async function getAuthenticatedAdmin(
+  cookies: Cookies
+): Promise<{ username: string; displayName: string; role: 'owner' | 'admin' } | null> {
   const rawToken = cookies.get(ADMIN_COOKIE_NAME);
-  if (!rawToken || !/^[a-f0-9]{64}$/.test(rawToken)) return false;
+  if (!rawToken || !/^[a-f0-9]{64}$/.test(rawToken)) return null;
 
-  const { sessions } = await getCollections();
+  const { sessions, adminUsers } = await getCollections();
   const session = await sessions.findOne({
     tokenHash: sha256Hex(rawToken),
     role: 'admin',
     expiresAt: { $gt: new Date() }
   });
-  return Boolean(session);
+  if (!session || !session.adminUsername) return null;
+
+  const admin = await adminUsers.findOne({
+    username: session.adminUsername,
+    isConfigured: true,
+    totpEnabled: true
+  });
+  if (!admin) return null;
+
+  return {
+    username: admin.username,
+    displayName: admin.displayName,
+    role: admin.role
+  };
+}
+
+export async function isAuthenticatedAdmin(cookies: Cookies): Promise<boolean> {
+  return Boolean(await getAuthenticatedAdmin(cookies));
 }
 
 export function serializeClient(user: UserDoc) {

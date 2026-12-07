@@ -19,8 +19,9 @@ export interface UserDoc {
 export interface SessionDoc {
   _id?: ObjectId;
   tokenHash: string;
-  role: 'client' | 'admin';
+  role: 'client' | 'admin' | 'admin_2fa_pending';
   userId?: ObjectId | null;
+  adminUsername?: string | null;
   expiresAt: Date;
   createdAt: Date;
 }
@@ -35,7 +36,23 @@ export interface PointLedgerDoc {
   serviceName: string;
   note?: string;
   createdAt: Date;
-  createdBy: 'admin';
+  createdBy: string;
+}
+
+export interface AdminUserDoc {
+  _id?: ObjectId;
+  username: string;
+  displayName: string;
+  role: 'owner' | 'admin';
+  passwordHash: string;
+  totpSecretEnc: string;
+  pendingTotpSecretEnc?: string;
+  totpEnabled: boolean;
+  isConfigured: boolean;
+  lastTotpStep?: number | null;
+  createdAt: Date;
+  updatedAt: Date;
+  lastLoginAt?: Date;
 }
 
 export interface LoyaltySettingsDoc {
@@ -121,11 +138,21 @@ export async function getDb(): Promise<Db> {
   return db;
 }
 
+export const SEEDED_ADMIN_USERS: Array<{
+  username: string;
+  displayName: string;
+  role: 'owner' | 'admin';
+}> = [
+  { username: 'andrei.giroto', displayName: 'Andrei Giroto', role: 'admin' },
+  { username: 'thais.leite', displayName: 'Thais Leite', role: 'owner' }
+];
+
 async function ensureIndexes(db: Db): Promise<void> {
   const users = db.collection<UserDoc>('users');
   const sessions = db.collection<SessionDoc>('sessions');
   const ledger = db.collection<PointLedgerDoc>('point_ledger');
   const records = db.collection<ClientRecordDoc>('client_records');
+  const adminUsers = db.collection<AdminUserDoc>('admin_users');
 
   await Promise.all([
     users.createIndex({ email: 1 }, { unique: true, name: 'uniq_user_email' }),
@@ -135,8 +162,34 @@ async function ensureIndexes(db: Db): Promise<void> {
     ledger.createIndex({ userId: 1, createdAt: -1 }, { name: 'idx_ledger_user_date' }),
     records.createIndex({ phone: 1 }, { unique: true, name: 'uniq_record_phone' }),
     records.createIndex({ birthMonth: 1 }, { name: 'idx_record_birth_month' }),
-    records.createIndex({ services: 1 }, { name: 'idx_record_services' })
+    records.createIndex({ services: 1 }, { name: 'idx_record_services' }),
+    adminUsers.createIndex({ username: 1 }, { unique: true, name: 'uniq_admin_username' })
   ]);
+
+  const now = new Date();
+  await Promise.all(
+    SEEDED_ADMIN_USERS.map((seed) =>
+      adminUsers.updateOne(
+        { username: seed.username },
+        {
+          $setOnInsert: {
+            username: seed.username,
+            displayName: seed.displayName,
+            role: seed.role,
+            passwordHash: '',
+            totpSecretEnc: '',
+            pendingTotpSecretEnc: '',
+            totpEnabled: false,
+            isConfigured: false,
+            lastTotpStep: null,
+            createdAt: now,
+            updatedAt: now
+          }
+        },
+        { upsert: true }
+      )
+    )
+  );
 }
 
 export async function getCollections(): Promise<{
@@ -145,6 +198,7 @@ export async function getCollections(): Promise<{
   ledger: Collection<PointLedgerDoc>;
   settings: Collection<LoyaltySettingsDoc>;
   records: Collection<ClientRecordDoc>;
+  adminUsers: Collection<AdminUserDoc>;
 }> {
   const db = await getDb();
   return {
@@ -152,7 +206,8 @@ export async function getCollections(): Promise<{
     sessions: db.collection<SessionDoc>('sessions'),
     ledger: db.collection<PointLedgerDoc>('point_ledger'),
     settings: db.collection<LoyaltySettingsDoc>('loyalty_settings'),
-    records: db.collection<ClientRecordDoc>('client_records')
+    records: db.collection<ClientRecordDoc>('client_records'),
+    adminUsers: db.collection<AdminUserDoc>('admin_users')
   };
 }
 

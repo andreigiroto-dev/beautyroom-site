@@ -2,13 +2,14 @@ import { json } from '@sveltejs/kit';
 import { ObjectId } from 'mongodb';
 import { SERVICES } from '$lib/config';
 import { sanitizeText } from '$lib/security';
-import { isAuthenticatedAdmin, serializeClient } from '$lib/server/auth';
+import { getAuthenticatedAdmin, serializeClient } from '$lib/server/auth';
 import { DatabaseUnavailableError, getCollections } from '$lib/server/db';
 import type { RequestHandler } from './$types';
 
 export const POST: RequestHandler = async ({ request, cookies }) => {
   try {
-    if (!(await isAuthenticatedAdmin(cookies))) {
+    const admin = await getAuthenticatedAdmin(cookies);
+    if (!admin) {
       return json({ error: 'Acesso não autorizado.' }, { status: 401 });
     }
 
@@ -80,7 +81,7 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
       serviceName,
       note,
       createdAt: now,
-      createdBy: 'admin' as const
+      createdBy: admin.username
     };
     const insertRes = await ledger.insertOne(ledgerEntry);
 

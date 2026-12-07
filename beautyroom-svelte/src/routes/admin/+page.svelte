@@ -65,11 +65,53 @@
     { value: 12, label: 'Dezembro' }
   ];
 
+  interface AdminProfile {
+    username: string;
+    displayName: string;
+    role: 'owner' | 'admin';
+  }
+
+  interface AdminAccountStatus extends AdminProfile {
+    isConfigured: boolean;
+    totpEnabled: boolean;
+    lastLoginAt: string | null;
+  }
+
   let loading = $state(true);
   let authenticated = $state(false);
-  let adminPassword = $state('');
-  let loginSubmitting = $state(false);
+  let currentAdmin = $state<AdminProfile | null>(null);
   let feedback = $state<{ type: 'error' | 'success'; text: string } | null>(null);
+
+  // Autenticação 2FA (Login + Primeiro Acesso com Google Authenticator)
+  let authMode = $state<'login' | 'setup'>('login');
+  let loginStep = $state<'credentials' | 'totp'>('credentials');
+  let loginUsername = $state('');
+  let adminPassword = $state('');
+  let loginTotpCode = $state('');
+  let loginPendingName = $state('');
+  let loginNeedsSetup = $state(false);
+  let loginSubmitting = $state(false);
+
+  // Primeiro acesso (definir senha + escanear QR Code local do Google Authenticator)
+  let setupUsername = $state('');
+  let setupActivationKey = $state('');
+  let setupQrDataUrl = $state('');
+  let setupManualKey = $state('');
+  let setupDisplayName = $state('');
+  let setupPassword = $state('');
+  let setupConfirmPassword = $state('');
+  let setupTotpCode = $state('');
+  let setupCopied = $state(false);
+  let setupSubmitting = $state(false);
+
+  // Modal de Segurança & 2FA (apenas para admin autenticado)
+  let showSecurityModal = $state(false);
+  let adminAccounts = $state<AdminAccountStatus[]>([]);
+  let secCurrentPass = $state('');
+  let secNewPass = $state('');
+  let secTotpCode = $state('');
+  let secBusy = $state(false);
+  let secFeedback = $state<{ type: 'error' | 'success'; text: string } | null>(null);
 
   // Módulo principal: null (escolha inicial com 2 botões), 'records' ou 'loyalty'
   let activeModule = $state<'records' | 'loyalty' | null>(null);
@@ -171,6 +213,7 @@
       const res = await fetch('/api/admin/login');
       const data = await res.json();
       authenticated = Boolean(data.authenticated);
+      currentAdmin = data.admin || null;
       if (authenticated) {
         await Promise.all([fetchRecords(), fetchClients()]);
       }
@@ -179,25 +222,33 @@
     }
   }
 
-  async function handleAdminLogin(e: SubmitEvent) {
+  async function handleAdminCredentials(e: SubmitEvent) {
     e.preventDefault();
     feedback = null;
+    loginNeedsSetup = false;
     loginSubmitting = true;
     try {
       const res = await fetch('/api/admin/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: adminPassword })
+        body: JSON.stringify({
+          step: 'credentials',
+          username: loginUsername.trim().toLowerCase(),
+          password: adminPassword
+        })
       });
       const data = await res.json();
       if (!res.ok) {
+        loginNeedsSetup = Boolean(data.needsSetup);
         feedback = { type: 'error', text: data.error || 'Falha na autenticação.' };
         return;
       }
-      adminPassword = '';
-      authenticated = true;
-      activeModule = null;
-      await Promise.all([fetchRecords(), fetchClients()]);
+      if (data.requiresTotp) {
+        adminPassword = '';
+        loginPendingName = data.displayName || data.username;
+        loginTotpCode = '';
+        loginStep = 'totp';
+      }
     } catch {
       feedback = { type: 'error', text: 'Erro de conexão com o servidor.' };
     } finally {
@@ -205,10 +256,232 @@
     }
   }
 
+  async function handleAdminTotpVerify(e: SubmitEvent) {
+    e.preventDefault();
+    feedback = null;
+    loginSubmitting = true;
+    try {
+      const res = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          step: 'totp',
+          code: loginTotpCode.replace(/\D/g, '')
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        if (data.restart) {
+          loginStep = 'credentials';
+          loginTotpCode = '';
+        }
+        feedback = { type: 'error', text: data.error || 'Código 2FA inválido.' };
+        return;
+      }
+      loginTotpCode = '';
+      loginStep = 'credentials';
+      authenticated = true;
+      currentAdmin = data.admin || null;
+      activeModule = null;
+      await Promise.all([fetchRecords(), fetchClients()]);
+    } catch {
+      feedback = { type: 'error', text: 'Erro de conexão ao validar 2FA.' };
+    } finally {
+      loginSubmitting = false;
+    }
+  }
+
+  async function handleSetupInit(e: SubmitEvent) {
+    e.preventDefault();
+    feedback = null;
+    setupSubmitting = true;
+    try {
+      const res = await fetch('/api/admin/setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'init',
+          username: setupUsername.trim().toLowerCase(),
+          activationKey: setupActivationKey.trim()
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        feedback = { type: 'error', text: data.error || 'Não foi possível iniciar a ativação.' };
+        return;
+      }
+      setupQrDataUrl = data.qrCodeDataUrl;
+      setupManualKey = data.manualKey;
+      setupDisplayName = data.displayName || data.username;
+      setupPassword = '';
+      setupConfirmPassword = '';
+      setupTotpCode = '';
+      setupCopied = false;
+    } catch {
+      feedback = { type: 'error', text: 'Erro de conexão ao gerar QR Code.' };
+    } finally {
+      setupSubmitting = false;
+    }
+  }
+
+  async function handleSetupComplete(e: SubmitEvent) {
+    e.preventDefault();
+    feedback = null;
+    if (setupPassword !== setupConfirmPassword) {
+      feedback = { type: 'error', text: 'As senhas digitadas não conferem.' };
+      return;
+    }
+    if (setupPassword.length < 10) {
+      feedback = { type: 'error', text: 'A senha precisa ter pelo menos 10 caracteres.' };
+      return;
+    }
+    setupSubmitting = true;
+    try {
+      const res = await fetch('/api/admin/setup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'complete',
+          username: setupUsername.trim().toLowerCase(),
+          activationKey: setupActivationKey.trim(),
+          password: setupPassword,
+          totpCode: setupTotpCode.replace(/\D/g, '')
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        feedback = { type: 'error', text: data.error || 'Não foi possível concluir a ativação.' };
+        return;
+      }
+      setupActivationKey = '';
+      setupPassword = '';
+      setupConfirmPassword = '';
+      setupTotpCode = '';
+      setupQrDataUrl = '';
+      setupManualKey = '';
+      authenticated = true;
+      currentAdmin = data.admin || null;
+      activeModule = null;
+      feedback = {
+        type: 'success',
+        text: `Conta ${currentAdmin?.username} ativada com senha pessoal e Google Authenticator!`
+      };
+      await Promise.all([fetchRecords(), fetchClients()]);
+    } catch {
+      feedback = { type: 'error', text: 'Erro de conexão ao concluir ativação.' };
+    } finally {
+      setupSubmitting = false;
+    }
+  }
+
+  async function copyManualKey() {
+    if (!setupManualKey || typeof navigator === 'undefined') return;
+    try {
+      await navigator.clipboard.writeText(setupManualKey);
+      setupCopied = true;
+      setTimeout(() => (setupCopied = false), 2500);
+    } catch {
+      // Fallback silencioso
+    }
+  }
+
+  async function openSecurityModal() {
+    showSecurityModal = true;
+    secFeedback = null;
+    secCurrentPass = '';
+    secNewPass = '';
+    secTotpCode = '';
+    try {
+      const res = await fetch('/api/admin/security');
+      if (res.ok) {
+        const data = await res.json();
+        adminAccounts = data.admins || [];
+      }
+    } catch {
+      secFeedback = { type: 'error', text: 'Não foi possível carregar o status de segurança.' };
+    }
+  }
+
+  async function handleChangeAdminPassword(e: SubmitEvent) {
+    e.preventDefault();
+    secFeedback = null;
+    secBusy = true;
+    try {
+      const res = await fetch('/api/admin/security', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'change_password',
+          currentPassword: secCurrentPass,
+          newPassword: secNewPass,
+          totpCode: secTotpCode.replace(/\D/g, '')
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        secFeedback = { type: 'error', text: data.error || 'Erro ao alterar senha.' };
+        return;
+      }
+      secCurrentPass = '';
+      secNewPass = '';
+      secTotpCode = '';
+      secFeedback = { type: 'success', text: data.message };
+    } finally {
+      secBusy = false;
+    }
+  }
+
+  async function handleResetAdminAccount(targetUsername: string) {
+    if (!secTotpCode.replace(/\D/g, '')) {
+      secFeedback = {
+        type: 'error',
+        text: 'Digite seu código de 6 dígitos do Google Authenticator abaixo antes de redefinir um usuário.'
+      };
+      return;
+    }
+    if (
+      !confirm(
+        `Redefinir senha e Google Authenticator de "${targetUsername}"?\nEssa conta voltará para o Primeiro Acesso e precisará cadastrar nova senha e novo QR Code.`
+      )
+    ) {
+      return;
+    }
+    secFeedback = null;
+    secBusy = true;
+    try {
+      const res = await fetch('/api/admin/security', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'reset_user',
+          targetUsername,
+          totpCode: secTotpCode.replace(/\D/g, '')
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        secFeedback = { type: 'error', text: data.error || 'Erro ao redefinir conta.' };
+        return;
+      }
+      secTotpCode = '';
+      secFeedback = { type: 'success', text: data.message };
+      if (targetUsername === currentAdmin?.username) {
+        showSecurityModal = false;
+        await handleAdminLogout();
+      } else {
+        await openSecurityModal();
+      }
+    } finally {
+      secBusy = false;
+    }
+  }
+
   async function handleAdminLogout() {
     await fetch('/api/admin/logout', { method: 'POST' });
     authenticated = false;
+    currentAdmin = null;
     activeModule = null;
+    loginStep = 'credentials';
     clients = [];
     records = [];
     feedback = null;
@@ -564,6 +837,14 @@
     <div class="header-right">
       <a href="/conta" class="link-subtle">Área da Cliente</a>
       {#if authenticated}
+        {#if currentAdmin}
+          <span class="admin-user-pill" title={currentAdmin.displayName}>
+            🔐 {currentAdmin.username}
+          </span>
+        {/if}
+        <button type="button" class="btn-logout" onclick={openSecurityModal}>
+          Segurança & 2FA
+        </button>
         <button type="button" class="btn-logout" onclick={handleAdminLogout}>Sair</button>
       {/if}
     </div>
@@ -574,32 +855,239 @@
       <p class="center-muted">Verificando acesso...</p>
     {:else if !authenticated}
       <section class="login-box">
-        <p class="eyebrow"><span></span> ACESSO RESTRITO</p>
-        <h1>Painel da Profissional</h1>
+        <p class="eyebrow"><span></span> ACESSO RESTRITO · 2FA OBRIGATÓRIO</p>
+        <h1>Painel Administrativo</h1>
         <p class="login-sub">
-          Entre com a senha administrativa para gerenciar cadastros de clientes, promoções e o Clube de Fidelidade.
+          Acesso exclusivo para <strong>andrei.giroto</strong> e <strong>thais.leite</strong> protegido por senha pessoal + Google Authenticator.
         </p>
+
+        <div class="auth-switch" role="tablist">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={authMode === 'login'}
+            class:active={authMode === 'login'}
+            onclick={() => {
+              authMode = 'login';
+              loginStep = 'credentials';
+              feedback = null;
+            }}
+          >
+            Entrar
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={authMode === 'setup'}
+            class:active={authMode === 'setup'}
+            onclick={() => {
+              authMode = 'setup';
+              feedback = null;
+            }}
+          >
+            Primeiro acesso / Ativar 2FA
+          </button>
+        </div>
 
         {#if feedback}
           <div class="alert {feedback.type === 'error' ? 'alert-error' : 'alert-success'}">
             {feedback.text}
+            {#if loginNeedsSetup}
+              <div style="margin-top: 8px;">
+                <button
+                  type="button"
+                  class="btn-dark-sm"
+                  onclick={() => {
+                    setupUsername = loginUsername.trim().toLowerCase();
+                    authMode = 'setup';
+                    loginNeedsSetup = false;
+                    feedback = null;
+                  }}
+                >
+                  Ir para Primeiro acesso →
+                </button>
+              </div>
+            {/if}
           </div>
         {/if}
 
-        <form onsubmit={handleAdminLogin} class="login-form">
-          <label for="admin-pass">Senha administrativa</label>
-          <input
-            id="admin-pass"
-            type="password"
-            bind:value={adminPassword}
-            placeholder="Digite a senha do painel"
-            autocomplete="current-password"
-            required
-          />
-          <button type="submit" class="btn-dark" disabled={loginSubmitting}>
-            {loginSubmitting ? 'Entrando...' : 'Acessar Painel'}
-          </button>
-        </form>
+        {#if authMode === 'login'}
+          {#if loginStep === 'credentials'}
+            <form onsubmit={handleAdminCredentials} class="login-form">
+              <div class="field">
+                <label for="admin-user">Usuário</label>
+                <input
+                  id="admin-user"
+                  type="text"
+                  bind:value={loginUsername}
+                  placeholder="andrei.giroto ou thais.leite"
+                  autocomplete="username"
+                  required
+                />
+              </div>
+
+              <div class="field">
+                <label for="admin-pass">Senha pessoal</label>
+                <input
+                  id="admin-pass"
+                  type="password"
+                  bind:value={adminPassword}
+                  placeholder="Digite sua senha"
+                  autocomplete="current-password"
+                  required
+                />
+              </div>
+
+              <button type="submit" class="btn-dark" disabled={loginSubmitting}>
+                {loginSubmitting ? 'Verificando...' : 'Continuar para Google Authenticator'}
+              </button>
+            </form>
+          {:else}
+            <form onsubmit={handleAdminTotpVerify} class="login-form">
+              <div class="totp-banner">
+                <strong>Etapa 2 de 2 · {loginPendingName}</strong>
+                <span>Abra o app <strong>Google Authenticator</strong> no celular e digite o código de 6 dígitos.</span>
+              </div>
+
+              <div class="field">
+                <label for="admin-totp">Código de 6 dígitos (Google Authenticator)</label>
+                <input
+                  id="admin-totp"
+                  class="otp-input"
+                  type="text"
+                  inputmode="numeric"
+                  autocomplete="one-time-code"
+                  maxlength={6}
+                  bind:value={loginTotpCode}
+                  placeholder="000000"
+                  required
+                />
+              </div>
+
+              <button type="submit" class="btn-dark" disabled={loginSubmitting}>
+                {loginSubmitting ? 'Validando código...' : 'Confirmar e Entrar'}
+              </button>
+
+              <button
+                type="button"
+                class="btn-ghost"
+                onclick={() => {
+                  loginStep = 'credentials';
+                  loginTotpCode = '';
+                  feedback = null;
+                }}
+              >
+                ← Voltar para usuário e senha
+              </button>
+            </form>
+          {/if}
+        {:else if !setupQrDataUrl}
+          <form onsubmit={handleSetupInit} class="login-form">
+            <div class="totp-banner">
+              <strong>Ativação segura (1ª vez)</strong>
+              <span>Escolha seu usuário e informe a <strong>Chave de Ativação</strong> (em <code>_credenciais_locais</code>) para gerar seu QR Code exclusivo do Google Authenticator.</span>
+            </div>
+
+            <div class="field">
+              <label for="setup-user">Usuário administrativo</label>
+              <select id="setup-user" bind:value={setupUsername} required>
+                <option value="" disabled>Selecione o usuário...</option>
+                <option value="andrei.giroto">andrei.giroto (Andrei Giroto)</option>
+                <option value="thais.leite">thais.leite (Thais Leite · Proprietária)</option>
+              </select>
+            </div>
+
+            <div class="field">
+              <label for="setup-key">Chave de ativação do servidor</label>
+              <input
+                id="setup-key"
+                type="password"
+                bind:value={setupActivationKey}
+                placeholder="Informe a ADMIN_PASSWORD da VPS"
+                required
+              />
+            </div>
+
+            <button type="submit" class="btn-dark" disabled={setupSubmitting}>
+              {setupSubmitting ? 'Gerando QR Code...' : 'Gerar QR Code Google Authenticator'}
+            </button>
+          </form>
+        {:else}
+          <form onsubmit={handleSetupComplete} class="login-form">
+            <div class="totp-banner">
+              <strong>Passo final para {setupDisplayName} ({setupUsername})</strong>
+              <span>1. Escaneie o QR Code no app <strong>Google Authenticator</strong><br />2. Defina sua senha pessoal (mín. 10 caracteres)<br />3. Digite o código de 6 dígitos gerado no app</span>
+            </div>
+
+            <div class="qr-box">
+              <img src={setupQrDataUrl} alt="QR Code Google Authenticator" width="210" height="210" />
+              <div class="manual-key-box">
+                <span>Chave manual (se preferir digitar no app):</span>
+                <code>{setupManualKey}</code>
+                <button type="button" class="btn-ghost-sm" onclick={copyManualKey}>
+                  {setupCopied ? '✓ Chave copiada' : 'Copiar chave'}
+                </button>
+              </div>
+            </div>
+
+            <div class="field">
+              <label for="setup-pass">Crie sua senha pessoal (mín. 10 caracteres)</label>
+              <input
+                id="setup-pass"
+                type="password"
+                bind:value={setupPassword}
+                minlength={10}
+                autocomplete="new-password"
+                placeholder="Crie uma senha forte"
+                required
+              />
+            </div>
+
+            <div class="field">
+              <label for="setup-pass2">Confirme sua senha pessoal</label>
+              <input
+                id="setup-pass2"
+                type="password"
+                bind:value={setupConfirmPassword}
+                minlength={10}
+                autocomplete="new-password"
+                placeholder="Repita a senha"
+                required
+              />
+            </div>
+
+            <div class="field">
+              <label for="setup-totp">Código de 6 dígitos do Google Authenticator</label>
+              <input
+                id="setup-totp"
+                class="otp-input"
+                type="text"
+                inputmode="numeric"
+                autocomplete="one-time-code"
+                maxlength={6}
+                bind:value={setupTotpCode}
+                placeholder="000000"
+                required
+              />
+            </div>
+
+            <button type="submit" class="btn-dark" disabled={setupSubmitting}>
+              {setupSubmitting ? 'Ativando conta...' : 'Ativar Conta e Entrar'}
+            </button>
+
+            <button
+              type="button"
+              class="btn-ghost"
+              onclick={() => {
+                setupQrDataUrl = '';
+                setupManualKey = '';
+                feedback = null;
+              }}
+            >
+              Cancelar / Trocar usuário
+            </button>
+          </form>
+        {/if}
       </section>
     {:else}
       <!-- SELETOR PRINCIPAL COM OS 2 BOTÕES -->
@@ -1177,6 +1665,87 @@
               Confirmar +1 Ponto
             </button>
           </div>
+        </form>
+      </div>
+    </div>
+  {/if}
+
+  {#if showSecurityModal}
+    <div
+      class="modal-backdrop"
+      role="presentation"
+      onclick={(e) => {
+        if (e.target === e.currentTarget) showSecurityModal = false;
+      }}
+    >
+      <div class="modal-card modal-wide" role="dialog" aria-modal="true" aria-label="Segurança e 2FA">
+        <div class="form-head" style="margin-bottom: 12px;">
+          <h3>Segurança & Google Authenticator</h3>
+          <button type="button" class="btn-ghost-sm" onclick={() => (showSecurityModal = false)}>
+            Fechar
+          </button>
+        </div>
+
+        {#if secFeedback}
+          <div class="alert {secFeedback.type === 'error' ? 'alert-error' : 'alert-success'}">
+            {secFeedback.text}
+          </div>
+        {/if}
+
+        <div class="sec-accounts">
+          <h4>Contas administrativas autorizadas</h4>
+          {#each adminAccounts as acc (acc.username)}
+            <div class="sec-acc-row">
+              <div>
+                <strong>{acc.username}</strong> ({acc.displayName})
+                <div class="hist-date">
+                  {acc.isConfigured && acc.totpEnabled
+                    ? '✓ Senha + Google Authenticator ativos'
+                    : '⏳ Aguardando primeiro acesso'}
+                </div>
+              </div>
+              {#if acc.isConfigured}
+                <button
+                  type="button"
+                  class="btn-danger-ghost"
+                  disabled={secBusy}
+                  onclick={() => handleResetAdminAccount(acc.username)}
+                >
+                  Redefinir 2FA / Senha
+                </button>
+              {/if}
+            </div>
+          {/each}
+        </div>
+
+        <form onsubmit={handleChangeAdminPassword} class="modal-form" style="margin-top: 16px;">
+          <div class="field">
+            <label for="sec-totp">Seu código atual do Google Authenticator (obrigatório p/ confirmar)</label>
+            <input
+              id="sec-totp"
+              class="otp-input"
+              type="text"
+              inputmode="numeric"
+              maxlength={6}
+              bind:value={secTotpCode}
+              placeholder="000000"
+              required
+            />
+          </div>
+
+          <div class="field">
+            <label for="sec-cur">Sua senha atual (para trocar de senha)</label>
+            <input id="sec-cur" type="password" bind:value={secCurrentPass} autocomplete="current-password" required />
+          </div>
+
+          <div class="field">
+            <label for="sec-new">Nova senha (mín. 10 caracteres)</label>
+            <input id="sec-new" type="password" bind:value={secNewPass} minlength={10} autocomplete="new-password" required />
+          </div>
+
+          <button type="submit" class="btn-dark" disabled={secBusy}>
+            {secBusy ? 'Salvando...' : 'Atualizar minha senha'}
+          </button>
         </form>
       </div>
     </div>
@@ -1984,6 +2553,120 @@
     justify-content: flex-end;
     gap: 10px;
     margin-top: 6px;
+  }
+  .modal-wide {
+    max-width: 540px;
+    max-height: 90vh;
+    overflow-y: auto;
+  }
+
+  /* 2FA & Login Admin */
+  .admin-user-pill {
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--espresso);
+    background: rgba(189, 150, 94, 0.2);
+    border: 1px solid rgba(189, 150, 94, 0.45);
+    padding: 6px 11px;
+    border-radius: 999px;
+  }
+  .auth-switch {
+    display: grid;
+    grid-template-columns: 1fr 1.3fr;
+    gap: 6px;
+    background: var(--cream);
+    padding: 5px;
+    border-radius: 12px;
+    margin-bottom: 18px;
+  }
+  .auth-switch button {
+    border: none;
+    background: transparent;
+    padding: 10px 10px;
+    border-radius: 9px;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .auth-switch button.active {
+    background: var(--espresso);
+    color: var(--ivory);
+  }
+  .totp-banner {
+    background: rgba(189, 150, 94, 0.14);
+    border: 1px solid rgba(189, 150, 94, 0.4);
+    border-radius: 12px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--espresso);
+  }
+  .otp-input {
+    text-align: center;
+    font-size: 24px !important;
+    font-weight: 700;
+    letter-spacing: 8px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace !important;
+  }
+  .qr-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 12px;
+    background: #fff;
+    border: 1.5px solid rgba(189, 150, 94, 0.4);
+    border-radius: 16px;
+    padding: 16px;
+    text-align: center;
+  }
+  .qr-box img {
+    border-radius: 10px;
+    display: block;
+  }
+  .manual-key-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--muted);
+    width: 100%;
+  }
+  .manual-key-box code {
+    background: var(--cream);
+    color: var(--espresso);
+    padding: 7px 12px;
+    border-radius: 8px;
+    font-size: 12px;
+    word-break: break-all;
+    border: 1px solid var(--line);
+  }
+  .sec-accounts {
+    display: grid;
+    gap: 8px;
+  }
+  .sec-accounts h4 {
+    margin: 0 0 4px;
+    font-size: 13px;
+    color: var(--brown);
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+  .sec-acc-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+    background: #fff;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 10px 12px;
+    font-size: 13px;
   }
 
   @media (max-width: 820px) {
