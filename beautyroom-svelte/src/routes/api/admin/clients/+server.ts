@@ -1,0 +1,122 @@
+import { json } from '@sveltejs/kit';
+import { sanitizeText } from '$lib/security';
+import { isAuthenticatedAdmin, serializeClient } from '$lib/server/auth';
+import { DatabaseUnavailableError, getCollections, getLoyaltySettings } from '$lib/server/db';
+import type { RequestHandler } from './$types';
+
+function escapeRegex(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+export const GET: RequestHandler = async ({ url, cookies }) => {
+  try {
+    if (!(await isAuthenticatedAdmin(cookies))) {
+      return json({ error: 'Acesso não autorizado.' }, { status: 401 });
+    }
+
+    const q = sanitizeText(url.searchParams.get('q') || '', 80);
+    const onlyReady = url.searchParams.get('ready') === '1';
+
+    const [{ users, ledger }, settings] = await Promise.all([
+      getCollections(),
+      getLoyaltySettings()
+    ]);
+
+    const filter: Record<string, unknown> = {};
+    if (q) {
+      const escaped = escapeRegex(q);
+      const digitsOnly = q.replace(/\D/g, '');
+      const orClauses: Record<string, unknown>[] = [
+        { name: { $regex: escaped, $options: 'i' } },
+        { email: { $regex: escaped, $options: 'i' } }
+      ];
+      if (digitsOnly.length >= 3) {
+        orClauses.push({ phone: { $regex: escapeRegex(digitsOnly) } });
+      }
+      filter.$or = orClauses;
+    }
+
+    if (onlyReady) {
+      filter.pointsBalance = { $gte: settings.pointsPerReward };
+    }
+
+    const [clientDocs, allStatsAgg] = await Promise.all([
+      users.find(filter).sort({ updatedAt: -1, createdAt: -1 }).limit(100).toArray(),
+      users
+        .aggregate<{
+          totalClients: number;
+          readyToRedeem: number;
+          totalLifetimePoints: number;
+          totalRewardsRedeemed: number;
+        }>([
+          {
+            $group: {
+              _id: null,
+              totalClients: { $sum: 1 },
+              readyToRedeem: {
+                $sum: { $cond: [{ $gte: ['$pointsBalance', settings.pointsPerReward] }, 1, 0] }
+              },
+              totalLifetimePoints: { $sum: { $ifNull: ['$lifetimePoints', 0] } },
+              totalRewardsRedeemed: { $sum: { $ifNull: ['$rewardsRedeemed', 0] } }
+            }
+          }
+        ])
+        .toArray()
+    ]);
+
+    const clientIds = clientDocs.map((c) => c._id!).filter(Boolean);
+    const recentEntries =
+      clientIds.length > 0
+        ? await ledger
+            .find({ userId: { $in: clientIds } })
+            .sort({ createdAt: -1 })
+            .limit(300)
+            .toArray()
+        : [];
+
+    const ledgerByUser = new Map<string, Array<Record<string, unknown>>>();
+    for (const entry of recentEntries) {
+      const uid = String(entry.userId);
+      const list = ledgerByUser.get(uid) || [];
+      if (list.length < 15) {
+        list.push({
+          id: String(entry._id),
+          type: entry.type,
+          delta: entry.delta,
+          balanceAfter: entry.balanceAfter,
+          serviceId: entry.serviceId || null,
+          serviceName: entry.serviceName,
+          note: entry.note || '',
+          createdAt: entry.createdAt.toISOString()
+        });
+        ledgerByUser.set(uid, list);
+      }
+    }
+
+    const stats = allStatsAgg[0] || {
+      totalClients: 0,
+      readyToRedeem: 0,
+      totalLifetimePoints: 0,
+      totalRewardsRedeemed: 0
+    };
+
+    return json({
+      stats,
+      settings: {
+        pointsPerReward: settings.pointsPerReward,
+        rewardTitle: settings.rewardTitle,
+        rewardDescription: settings.rewardDescription,
+        isActive: settings.isActive
+      },
+      clients: clientDocs.map((doc) => ({
+        ...serializeClient(doc),
+        history: ledgerByUser.get(String(doc._id)) || []
+      }))
+    });
+  } catch (err: unknown) {
+    if (err instanceof DatabaseUnavailableError) {
+      return json({ error: err.message }, { status: 503 });
+    }
+    return json({ error: 'Erro ao carregar clientes.' }, { status: 500 });
+  }
+};

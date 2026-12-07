@@ -36,12 +36,25 @@
     sanitizeText,
   } from "$lib/security";
 
+  interface OptionalLoggedUser {
+    name: string;
+    email: string;
+    phone?: string;
+    phoneFormatted?: string;
+    cpf?: string;
+    pointsBalance: number;
+  }
+
   let {
     isOpen = $bindable(false),
     selectedServiceId = $bindable(""),
+    loggedUser = null,
+    pointsPerReward = 10,
   } = $props<{
     isOpen: boolean;
     selectedServiceId: string;
+    loggedUser?: OptionalLoggedUser | null;
+    pointsPerReward?: number;
   }>();
 
   // Lista de procedimentos selecionados (permite marcar e desmarcar qualquer item, inclusive o 1º)
@@ -67,6 +80,22 @@
       } else {
         selectedServiceIds = [];
         expandedCategory = null;
+      }
+
+      // Autopreenchimento opcional caso a cliente esteja logada no Clube Fidelidade
+      if (loggedUser) {
+        if (!clientName && loggedUser.name) clientName = loggedUser.name;
+        if (!clientPhone && (loggedUser.phoneFormatted || loggedUser.phone)) {
+          clientPhone = loggedUser.phoneFormatted || loggedUser.phone || "";
+        }
+        if (!clientEmail && loggedUser.email) clientEmail = loggedUser.email;
+        if (!clientCpf && loggedUser.cpf) {
+          const d = loggedUser.cpf.replace(/\D/g, "").slice(0, 11);
+          clientCpf =
+            d.length === 11
+              ? `${d.slice(0, 3)}.${d.slice(3, 6)}.${d.slice(6, 9)}-${d.slice(9)}`
+              : d;
+        }
       }
 
       initFirstAvailableDate();
@@ -1304,6 +1333,20 @@
                 e envio do comprovante.
               </p>
             </div>
+
+            {#if loggedUser}
+              <div class="loyalty-step-note logged">
+                ✦ Logada no <strong>Clube Fidelidade</strong> ({loggedUser.pointsBalance}/{pointsPerReward} pts) — seus dados foram preenchidos automaticamente.
+              </div>
+            {:else}
+              <div class="loyalty-step-note">
+                ✦ <span>Cadastro <strong>opcional</strong>:</span> agende normalmente abaixo ou
+                <a href="/conta" target="_blank" rel="noopener noreferrer">
+                  entre no Clube Fidelidade
+                </a>
+                para acumular pontos.
+              </div>
+            {/if}
 
             <form
               class="client-form"
@@ -2826,6 +2869,26 @@
   .btn-close {
     background: none;
     border: 1px solid var(--line);
+  }
+  .loyalty-step-note {
+    margin: 0 0 16px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: rgba(189, 150, 94, 0.1);
+    border: 1px solid rgba(189, 150, 94, 0.32);
+    font-size: 12.5px;
+    line-height: 1.45;
+    color: var(--espresso);
+  }
+  .loyalty-step-note.logged {
+    background: rgba(37, 148, 84, 0.08);
+    border-color: rgba(37, 148, 84, 0.28);
+    color: #1f5c37;
+  }
+  .loyalty-step-note a {
+    color: var(--brown);
+    font-weight: 700;
+    text-decoration: underline;
   }
 
   @media (max-width: 768px) {

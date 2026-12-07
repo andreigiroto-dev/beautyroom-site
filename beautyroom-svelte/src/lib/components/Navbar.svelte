@@ -1,5 +1,18 @@
 <script lang="ts">
-  let { onOpenBooking } = $props<{ onOpenBooking: (serviceId?: string) => void }>();
+  interface NavUser {
+    name: string;
+    pointsBalance: number;
+  }
+
+  let {
+    onOpenBooking,
+    loggedUser = null,
+    pointsPerReward = 10
+  } = $props<{
+    onOpenBooking: (serviceId?: string) => void;
+    loggedUser?: NavUser | null;
+    pointsPerReward?: number;
+  }>();
   let menuOpen = $state(false);
 
   function toggleMenu() {
@@ -31,6 +44,18 @@
     <a href="#galeria" onclick={handleNavClick}>Galeria</a>
     <a href="#duvidas" onclick={handleNavClick}>Dúvidas</a>
     <a href="#contato" onclick={handleNavClick}>Contato</a>
+    <a
+      href="/conta"
+      class="nav-loyalty-pill"
+      onclick={handleNavClick}
+      title="Clube Fidelidade Beauty Room (opcional)"
+    >
+      {#if loggedUser}
+        ✦ {loggedUser.name.split(' ')[0]} · <strong>{loggedUser.pointsBalance}/{pointsPerReward}</strong>
+      {:else}
+        ✦ Clube Fidelidade
+      {/if}
+    </a>
   </nav>
 
   <!-- [STATUS ATENDIMENTO: ATENDENDO HOJE COM PULSO VIVO] -->
@@ -46,3 +71,27 @@
   </div>
   <!-- [FIM STATUS ATENDIMENTO] -->
 </header>
+
+<style>
+  .nav-loyalty-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    border: 1px solid rgba(189, 150, 94, 0.5);
+    background: rgba(255, 250, 244, 0.92);
+    color: var(--espresso);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.4px;
+    white-space: nowrap;
+    transition: all 0.2s ease;
+  }
+  .nav-loyalty-pill:hover {
+    background: var(--espresso);
+    color: var(--ivory) !important;
+    border-color: var(--espresso);
+    transform: translateY(-1px);
+  }
+</style>

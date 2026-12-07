@@ -36,8 +36,11 @@ services:
       - XFF_DEPTH=1
     secrets:
       - mp_access_token
+      - mongodb_uri
+      - admin_password
     networks:
       - beautyroom_net
+      - vps_db_net
     labels:
       - "traefik.enable=true"
       - "traefik.docker.network=beautyroom_net"
@@ -53,6 +56,10 @@ services:
       - "traefik.http.middlewares.beautyroom-pay-ratelimit.rateLimit.average=10"
       - "traefik.http.middlewares.beautyroom-pay-ratelimit.rateLimit.burst=15"
       - "traefik.http.middlewares.beautyroom-pay-ratelimit.rateLimit.period=1m"
+
+      - "traefik.http.middlewares.beautyroom-auth-ratelimit.rateLimit.average=15"
+      - "traefik.http.middlewares.beautyroom-auth-ratelimit.rateLimit.burst=25"
+      - "traefik.http.middlewares.beautyroom-auth-ratelimit.rateLimit.period=1m"
 
       - "traefik.http.middlewares.beautyroom-to-www.redirectregex.regex=^https://beautyroom\\.com\\.br/(.*)"
       - "traefik.http.middlewares.beautyroom-to-www.redirectregex.replacement=https://www.beautyroom.com.br/$${1}"
@@ -74,6 +81,15 @@ services:
       - "traefik.http.routers.beautyroom-pay.service=beautyroom"
       - "traefik.http.routers.beautyroom-pay.priority=100"
       - "traefik.http.routers.beautyroom-pay.middlewares=cloudflare-only@file,beautyroom-pay-ratelimit"
+
+      # Router 2b: Rotas de autenticação e painel admin com rate limit estrito
+      - "traefik.http.routers.beautyroom-auth.rule=Host(`www.beautyroom.com.br`) && (PathPrefix(`/api/auth`) || PathPrefix(`/api/admin`))"
+      - "traefik.http.routers.beautyroom-auth.entrypoints=websecure"
+      - "traefik.http.routers.beautyroom-auth.tls=true"
+      - "traefik.http.routers.beautyroom-auth.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.beautyroom-auth.service=beautyroom"
+      - "traefik.http.routers.beautyroom-auth.priority=95"
+      - "traefik.http.routers.beautyroom-auth.middlewares=cloudflare-only@file,beautyroom-auth-ratelimit"
 
       # Router 3: Domínio raiz (beautyroom.com.br) -> redireciona 301 para www.beautyroom.com.br
       - "traefik.http.routers.beautyroom-apex.rule=Host(`beautyroom.com.br`)"
@@ -97,8 +113,14 @@ services:
 secrets:
   mp_access_token:
     file: /etc/beautyroom/secrets/mp_access_token
+  mongodb_uri:
+    file: /etc/beautyroom/secrets/mongodb_uri
+  admin_password:
+    file: /etc/beautyroom/secrets/admin_password
 
 networks:
   beautyroom_net:
     name: beautyroom_net
     driver: bridge
+  vps_db_net:
+    external: true

@@ -43,12 +43,14 @@ jobs:
         uses: appleboy/ssh-action@v1.2.2
         env:
           MP_ACCESS_TOKEN: ${{ secrets.MP_ACCESS_TOKEN }}
+          MONGODB_URI: ${{ secrets.MONGODB_URI }}
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: 22
-          envs: MP_ACCESS_TOKEN
+          envs: MP_ACCESS_TOKEN,MONGODB_URI,ADMIN_PASSWORD
           script: |
             set -euo pipefail
 
@@ -56,11 +58,23 @@ jobs:
             install -d -m 0750 -o root -g 1000 /etc/beautyroom/secrets
             rm -f /opt/apps/beautyroom/.env /opt/apps/beautyroom/beautyroom-svelte/.env
 
-            # Grava o segredo apenas no arquivo restrito do Docker Secret (montado em /run/secrets/mp_access_token)
+            # Atualiza cada Docker Secret apenas se informado no GitHub Secrets (preserva segredos provisionados na VPS)
             umask 0377
-            printf '%s' "${MP_ACCESS_TOKEN:-}" > /etc/beautyroom/secrets/mp_access_token
-            chown 1000:1000 /etc/beautyroom/secrets/mp_access_token
-            chmod 0400 /etc/beautyroom/secrets/mp_access_token
+            if [ -n "${MP_ACCESS_TOKEN:-}" ]; then
+              printf '%s' "${MP_ACCESS_TOKEN}" > /etc/beautyroom/secrets/mp_access_token
+              chown 1000:1000 /etc/beautyroom/secrets/mp_access_token
+              chmod 0400 /etc/beautyroom/secrets/mp_access_token
+            fi
+            if [ -n "${MONGODB_URI:-}" ]; then
+              printf '%s' "${MONGODB_URI}" > /etc/beautyroom/secrets/mongodb_uri
+              chown 1000:1000 /etc/beautyroom/secrets/mongodb_uri
+              chmod 0400 /etc/beautyroom/secrets/mongodb_uri
+            fi
+            if [ -n "${ADMIN_PASSWORD:-}" ]; then
+              printf '%s' "${ADMIN_PASSWORD}" > /etc/beautyroom/secrets/admin_password
+              chown 1000:1000 /etc/beautyroom/secrets/admin_password
+              chmod 0400 /etc/beautyroom/secrets/admin_password
+            fi
 
             echo "==> Atualizando repositório /opt/apps/beautyroom (branch main)..."
             cd /opt/apps/beautyroom

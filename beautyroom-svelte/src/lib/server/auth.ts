@@ -1,0 +1,202 @@
+import crypto from 'node:crypto';
+import type { Cookies } from '@sveltejs/kit';
+import type { ObjectId } from 'mongodb';
+import { getCollections, type UserDoc } from './db';
+import { readSecret } from './secrets';
+
+export const CLIENT_COOKIE_NAME = 'br_session';
+export const ADMIN_COOKIE_NAME = 'br_admin_session';
+
+const CLIENT_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 dias
+const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 horas
+
+const SCRYPT_KEYLEN = 64;
+const SCRYPT_PARAMS = { N: 16384, r: 8, p: 1 };
+
+// Rate limiter simples em memória para proteção contra força bruta em login/cadastro
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+export function checkRateLimit(key: string, maxRequests = 12, windowMs = 15 * 60 * 1000): boolean {
+  const now = Date.now();
+  const bucket = rateBuckets.get(key);
+
+  if (!bucket || now > bucket.resetAt) {
+    rateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    // Limpeza periódica para evitar crescimento ilimitado
+    if (rateBuckets.size > 1000) {
+      for (const [k, v] of rateBuckets.entries()) {
+        if (now > v.resetAt) rateBuckets.delete(k);
+      }
+    }
+    return true;
+  }
+
+  if (bucket.count >= maxRequests) {
+    return false;
+  }
+
+  bucket.count += 1;
+  return true;
+}
+
+export function normalizePhoneBR(raw: unknown): string {
+  const digits = String(raw || '').replace(/\D/g, '');
+  if (digits.length === 13 && digits.startsWith('55')) {
+    return digits.slice(2);
+  }
+  if (digits.length === 12 && digits.startsWith('55')) {
+    return digits.slice(2);
+  }
+  return digits;
+}
+
+export function formatPhoneBR(digits: string): string {
+  const d = normalizePhoneBR(digits);
+  if (d.length === 11) {
+    return `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}`;
+  }
+  if (d.length === 10) {
+    return `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}`;
+  }
+  return d;
+}
+
+export function hashPassword(password: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const salt = crypto.randomBytes(16).toString('hex');
+    crypto.scrypt(password, salt, SCRYPT_KEYLEN, SCRYPT_PARAMS, (err, derivedKey) => {
+      if (err) return reject(err);
+      resolve(`scrypt$${salt}$${derivedKey.toString('hex')}`);
+    });
+  });
+}
+
+export function verifyPassword(password: string, storedHash: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const parts = storedHash.split('$');
+    if (parts.length !== 3 || parts[0] !== 'scrypt') {
+      resolve(false);
+      return;
+    }
+    const [, salt, hashHex] = parts;
+    crypto.scrypt(password, salt, SCRYPT_KEYLEN, SCRYPT_PARAMS, (err, derivedKey) => {
+      if (err) {
+        resolve(false);
+        return;
+      }
+      const expectedBuf = Buffer.from(hashHex, 'hex');
+      if (expectedBuf.length !== derivedKey.length) {
+        resolve(false);
+        return;
+      }
+      resolve(crypto.timingSafeEqual(expectedBuf, derivedKey));
+    });
+  });
+}
+
+export function verifyAdminPassword(candidate: string): boolean {
+  const configured = readSecret('admin_password', 'ADMIN_PASSWORD');
+  if (!configured || !candidate) return false;
+  const a = crypto.createHash('sha256').update(candidate).digest();
+  const b = crypto.createHash('sha256').update(configured).digest();
+  return crypto.timingSafeEqual(a, b);
+}
+
+function sha256Hex(raw: string): string {
+  return crypto.createHash('sha256').update(raw).digest('hex');
+}
+
+function isProductionEnv(): boolean {
+  return (
+    (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env
+      ?.NODE_ENV === 'production'
+  );
+}
+
+export async function createSession(
+  cookies: Cookies,
+  role: 'client' | 'admin',
+  userId?: ObjectId | null
+): Promise<void> {
+  const { sessions } = await getCollections();
+  const rawToken = crypto.randomBytes(32).toString('hex');
+  const tokenHash = sha256Hex(rawToken);
+  const ttlMs = role === 'admin' ? ADMIN_SESSION_TTL_MS : CLIENT_SESSION_TTL_MS;
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + ttlMs);
+
+  await sessions.insertOne({
+    tokenHash,
+    role,
+    userId: userId ?? null,
+    expiresAt,
+    createdAt: now
+  });
+
+  const cookieName = role === 'admin' ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME;
+  cookies.set(cookieName, rawToken, {
+    path: '/',
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: isProductionEnv(),
+    maxAge: Math.floor(ttlMs / 1000)
+  });
+}
+
+export async function destroySession(cookies: Cookies, role: 'client' | 'admin'): Promise<void> {
+  const cookieName = role === 'admin' ? ADMIN_COOKIE_NAME : CLIENT_COOKIE_NAME;
+  const rawToken = cookies.get(cookieName);
+  cookies.delete(cookieName, { path: '/' });
+
+  if (!rawToken) return;
+  try {
+    const { sessions } = await getCollections();
+    await sessions.deleteOne({ tokenHash: sha256Hex(rawToken), role });
+  } catch {
+    // Silencioso se o banco não estiver disponível durante logout
+  }
+}
+
+export async function getAuthenticatedClient(cookies: Cookies): Promise<UserDoc | null> {
+  const rawToken = cookies.get(CLIENT_COOKIE_NAME);
+  if (!rawToken || !/^[a-f0-9]{64}$/.test(rawToken)) return null;
+
+  const { sessions, users } = await getCollections();
+  const session = await sessions.findOne({
+    tokenHash: sha256Hex(rawToken),
+    role: 'client',
+    expiresAt: { $gt: new Date() }
+  });
+  if (!session || !session.userId) return null;
+
+  const user = await users.findOne({ _id: session.userId });
+  return user || null;
+}
+
+export async function isAuthenticatedAdmin(cookies: Cookies): Promise<boolean> {
+  const rawToken = cookies.get(ADMIN_COOKIE_NAME);
+  if (!rawToken || !/^[a-f0-9]{64}$/.test(rawToken)) return false;
+
+  const { sessions } = await getCollections();
+  const session = await sessions.findOne({
+    tokenHash: sha256Hex(rawToken),
+    role: 'admin',
+    expiresAt: { $gt: new Date() }
+  });
+  return Boolean(session);
+}
+
+export function serializeClient(user: UserDoc) {
+  return {
+    id: String(user._id),
+    name: user.name,
+    email: user.email,
+    phone: user.phone,
+    phoneFormatted: formatPhoneBR(user.phone),
+    cpf: user.cpf || '',
+    pointsBalance: user.pointsBalance ?? 0,
+    lifetimePoints: user.lifetimePoints ?? 0,
+    rewardsRedeemed: user.rewardsRedeemed ?? 0,
+    createdAt: user.createdAt?.toISOString?.() || null
+  };
+}

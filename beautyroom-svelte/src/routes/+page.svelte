@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from "svelte";
   import Navbar from "$lib/components/Navbar.svelte";
   import Hero from "$lib/components/Hero.svelte";
   import About from "$lib/components/About.svelte";
@@ -8,20 +9,48 @@
   import Contact from "$lib/components/Contact.svelte";
   import BookingModal from "$lib/components/BookingModal.svelte";
 
+  interface LoggedClient {
+    id: string;
+    name: string;
+    email: string;
+    phone: string;
+    phoneFormatted: string;
+    cpf: string;
+    pointsBalance: number;
+  }
+
   let isBookingOpen = $state(false);
   let activeServiceId = $state("");
+  let loggedUser = $state<LoggedClient | null>(null);
+  let pointsPerReward = $state(10);
 
   function openBooking(serviceId: string = "") {
     activeServiceId = serviceId;
     isBookingOpen = true;
   }
+
+  onMount(async () => {
+    try {
+      const res = await fetch("/api/auth/me");
+      if (!res.ok) return;
+      const data = await res.json();
+      if (data?.settings?.pointsPerReward) {
+        pointsPerReward = data.settings.pointsPerReward;
+      }
+      if (data?.authenticated && data?.user) {
+        loggedUser = data.user;
+      }
+    } catch {
+      // Login é 100% opcional; falha silenciosa não afeta o site
+    }
+  });
 </script>
 
 <svelte:head>
   <title>Beauty Room | Beleza pensada para você</title>
 </svelte:head>
 
-<Navbar onOpenBooking={openBooking} />
+<Navbar onOpenBooking={openBooking} {loggedUser} {pointsPerReward} />
 
 <main>
   <Hero onOpenBooking={openBooking} />
@@ -35,6 +64,8 @@
 <BookingModal
   bind:isOpen={isBookingOpen}
   bind:selectedServiceId={activeServiceId}
+  {loggedUser}
+  {pointsPerReward}
 />
 
 <!-- Botão Flutuante do WhatsApp -->

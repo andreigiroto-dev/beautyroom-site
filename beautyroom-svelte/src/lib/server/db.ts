@@ -1,0 +1,153 @@
+import { MongoClient, type Collection, type Db, type ObjectId } from 'mongodb';
+import { readSecret } from './secrets';
+
+export interface UserDoc {
+  _id?: ObjectId;
+  name: string;
+  email: string;
+  phone: string;
+  cpf?: string;
+  passwordHash: string;
+  pointsBalance: number;
+  lifetimePoints: number;
+  rewardsRedeemed: number;
+  createdAt: Date;
+  updatedAt: Date;
+  lastLoginAt?: Date;
+}
+
+export interface SessionDoc {
+  _id?: ObjectId;
+  tokenHash: string;
+  role: 'client' | 'admin';
+  userId?: ObjectId | null;
+  expiresAt: Date;
+  createdAt: Date;
+}
+
+export interface PointLedgerDoc {
+  _id?: ObjectId;
+  userId: ObjectId;
+  type: 'earn' | 'redeem' | 'adjust';
+  delta: number;
+  balanceAfter: number;
+  serviceId?: string | null;
+  serviceName: string;
+  note?: string;
+  createdAt: Date;
+  createdBy: 'admin';
+}
+
+export interface LoyaltySettingsDoc {
+  _id: string;
+  pointsPerReward: number;
+  rewardTitle: string;
+  rewardDescription: string;
+  isActive: boolean;
+  updatedAt: Date;
+}
+
+export const DEFAULT_LOYALTY_SETTINGS: Omit<LoyaltySettingsDoc, '_id' | 'updatedAt'> = {
+  pointsPerReward: 10,
+  rewardTitle: '1 procedimento brinde especial',
+  rewardDescription:
+    'A cada 10 procedimentos concluídos no Beauty Room, você ganha 1 procedimento brinde (procedimento oficial definido pelo estúdio).',
+  isActive: true
+};
+
+export class DatabaseUnavailableError extends Error {
+  constructor(message = 'Banco de dados do Clube Fidelidade não configurado.') {
+    super(message);
+    this.name = 'DatabaseUnavailableError';
+  }
+}
+
+let clientPromise: Promise<MongoClient> | null = null;
+let indexesInitialized = false;
+
+function getDbNameFromUri(uri: string): string {
+  try {
+    const parsed = new URL(uri);
+    const dbFromPath = parsed.pathname.replace(/^\/+/, '').trim();
+    if (dbFromPath) return dbFromPath;
+  } catch {
+    // Usa fallback padrão
+  }
+  return 'beautyroom';
+}
+
+export async function getDb(): Promise<Db> {
+  const uri = readSecret('mongodb_uri', 'MONGODB_URI');
+  if (!uri) {
+    throw new DatabaseUnavailableError(
+      'MONGODB_URI não configurada. Defina MONGODB_URI no .env local ou o Docker Secret mongodb_uri.'
+    );
+  }
+
+  if (!clientPromise) {
+    const client = new MongoClient(uri, {
+      maxPoolSize: 10,
+      serverSelectionTimeoutMS: 5000,
+      connectTimeoutMS: 5000
+    });
+    clientPromise = client.connect().catch((err) => {
+      clientPromise = null;
+      throw err;
+    });
+  }
+
+  const connectedClient = await clientPromise;
+  const db = connectedClient.db(getDbNameFromUri(uri));
+
+  if (!indexesInitialized) {
+    indexesInitialized = true;
+    await ensureIndexes(db).catch(() => {
+      indexesInitialized = false;
+    });
+  }
+
+  return db;
+}
+
+async function ensureIndexes(db: Db): Promise<void> {
+  const users = db.collection<UserDoc>('users');
+  const sessions = db.collection<SessionDoc>('sessions');
+  const ledger = db.collection<PointLedgerDoc>('point_ledger');
+
+  await Promise.all([
+    users.createIndex({ email: 1 }, { unique: true, name: 'uniq_user_email' }),
+    users.createIndex({ phone: 1 }, { unique: true, name: 'uniq_user_phone' }),
+    sessions.createIndex({ tokenHash: 1 }, { unique: true, name: 'uniq_session_token' }),
+    sessions.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: 'ttl_session_exp' }),
+    ledger.createIndex({ userId: 1, createdAt: -1 }, { name: 'idx_ledger_user_date' })
+  ]);
+}
+
+export async function getCollections(): Promise<{
+  users: Collection<UserDoc>;
+  sessions: Collection<SessionDoc>;
+  ledger: Collection<PointLedgerDoc>;
+  settings: Collection<LoyaltySettingsDoc>;
+}> {
+  const db = await getDb();
+  return {
+    users: db.collection<UserDoc>('users'),
+    sessions: db.collection<SessionDoc>('sessions'),
+    ledger: db.collection<PointLedgerDoc>('point_ledger'),
+    settings: db.collection<LoyaltySettingsDoc>('loyalty_settings')
+  };
+}
+
+export async function getLoyaltySettings(): Promise<LoyaltySettingsDoc> {
+  const { settings } = await getCollections();
+  const existing = await settings.findOne({ _id: 'default' });
+  if (existing) return existing;
+
+  const doc: LoyaltySettingsDoc = {
+    _id: 'default',
+    ...DEFAULT_LOYALTY_SETTINGS,
+    updatedAt: new Date()
+  };
+  await settings.updateOne({ _id: 'default' }, { $setOnInsert: doc }, { upsert: true });
+  return doc;
+}
