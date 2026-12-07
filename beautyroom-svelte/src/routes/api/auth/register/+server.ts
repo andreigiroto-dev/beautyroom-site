@@ -44,17 +44,68 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
     }
 
     const { users } = await getCollections();
-    const existing = await users.findOne({ $or: [{ email }, { phone }] });
-    if (existing) {
-      const conflictField = existing.email === email ? 'e-mail' : 'WhatsApp';
+    const existingByEmail = await users.findOne({ email });
+    if (existingByEmail) {
       return json(
-        { error: `Já existe uma conta cadastrada com este ${conflictField}. Tente fazer login.` },
+        { error: 'Já existe uma conta cadastrada com este e-mail. Tente fazer login.' },
         { status: 409 }
       );
     }
 
+    const existingByPhone = await users.findOne({ phone });
     const now = new Date();
     const passwordHash = await hashPassword(password);
+
+    // Se a profissional já havia lançado pontos para esse WhatsApp no estúdio (conta sem senha ainda),
+    // vincula o cadastro da cliente preservando TODOS os pontos e histórico já acumulados!
+    if (existingByPhone && existingByPhone._id) {
+      if (existingByPhone.passwordHash) {
+        return json(
+          { error: 'Já existe uma conta cadastrada com este WhatsApp. Tente fazer login.' },
+          { status: 409 }
+        );
+      }
+
+      const claimed = await users.findOneAndUpdate(
+        { _id: existingByPhone._id, passwordHash: '' },
+        {
+          $set: {
+            name,
+            email,
+            cpf: cpfRaw || existingByPhone.cpf || '',
+            passwordHash,
+            updatedAt: now,
+            lastLoginAt: now
+          }
+        },
+        { returnDocument: 'after' }
+      );
+
+      if (!claimed) {
+        return json(
+          { error: 'Já existe uma conta cadastrada com este WhatsApp. Tente fazer login.' },
+          { status: 409 }
+        );
+      }
+
+      await createSession(cookies, 'client', claimed._id);
+      const settings = await getLoyaltySettings();
+
+      return json(
+        {
+          claimedPoints: claimed.pointsBalance ?? 0,
+          user: serializeClient(claimed),
+          settings: {
+            pointsPerReward: settings.pointsPerReward,
+            rewardTitle: settings.rewardTitle,
+            rewardDescription: settings.rewardDescription,
+            isActive: settings.isActive
+          }
+        },
+        { status: 201 }
+      );
+    }
+
     const newUser = {
       name,
       email,
@@ -75,6 +126,7 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 
     return json(
       {
+        claimedPoints: 0,
         user: serializeClient({ ...newUser, _id: insertRes.insertedId }),
         settings: {
           pointsPerReward: settings.pointsPerReward,

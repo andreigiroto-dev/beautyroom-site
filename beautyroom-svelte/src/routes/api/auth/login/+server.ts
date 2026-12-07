@@ -40,6 +40,16 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
     const { users } = await getCollections();
     const user = await users.findOne(query);
 
+    if (user && !user.passwordHash) {
+      return json(
+        {
+          error:
+            'Você já tem pontos acumulados no estúdio! Clique em "Criar conta grátis" usando este mesmo WhatsApp para criar sua senha e ver seus pontos.'
+        },
+        { status: 409 }
+      );
+    }
+
     if (!user || !(await verifyPassword(password, user.passwordHash))) {
       return json({ error: 'E-mail/WhatsApp ou senha incorretos.' }, { status: 401 });
     }

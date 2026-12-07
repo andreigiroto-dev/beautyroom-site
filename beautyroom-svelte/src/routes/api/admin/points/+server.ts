@@ -15,13 +15,14 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 
     const body = await request.json();
     const rawUserId = typeof body?.userId === 'string' ? body.userId.trim() : '';
-    if (!ObjectId.isValid(rawUserId)) {
-      return json({ error: 'Cliente inválido.' }, { status: 400 });
-    }
+    const rawRecordId = typeof body?.recordId === 'string' ? body.recordId.trim() : '';
 
     const delta = Number(body?.delta ?? 1);
-    if (!Number.isInteger(delta) || delta === 0 || delta < -10 || delta > 10) {
-      return json({ error: 'Quantidade de pontos inválida (permitido entre -10 e +10).' }, { status: 400 });
+    if (!Number.isInteger(delta) || delta === 0 || delta < -20 || delta > 20) {
+      return json(
+        { error: 'Quantidade de pontos inválida (permitido número inteiro entre -20 e +20).' },
+        { status: 400 }
+      );
     }
 
     const rawServiceId = typeof body?.serviceId === 'string' ? body.serviceId.trim() : '';
@@ -37,9 +38,54 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
       (delta > 0 ? 'Procedimento concluído no estúdio' : 'Ajuste manual de pontos');
     const note = sanitizeText(body?.note, 180);
 
-    const userId = new ObjectId(rawUserId);
-    const { users, ledger } = await getCollections();
+    const { users, ledger, records } = await getCollections();
     const now = new Date();
+    let userId: ObjectId | null = null;
+
+    if (rawUserId) {
+      if (!ObjectId.isValid(rawUserId)) {
+        return json({ error: 'Cliente inválido.' }, { status: 400 });
+      }
+      userId = new ObjectId(rawUserId);
+    } else if (rawRecordId) {
+      if (!ObjectId.isValid(rawRecordId)) {
+        return json({ error: 'Cadastro de cliente inválido.' }, { status: 400 });
+      }
+      if (delta < 0) {
+        return json(
+          { error: 'Esta cliente ainda não possui pontos para remover.' },
+          { status: 400 }
+        );
+      }
+
+      const rec = await records.findOne({ _id: new ObjectId(rawRecordId) });
+      if (!rec) {
+        return json({ error: 'Cadastro de cliente não encontrado.' }, { status: 404 });
+      }
+
+      // Se já existe em users pelo mesmo telefone, vincula; senão cria conta pré-cadastrada (claimável em /conta)
+      const existingByPhone = await users.findOne({ phone: rec.phone });
+      if (existingByPhone && existingByPhone._id) {
+        userId = existingByPhone._id;
+      } else {
+        const placeholderEmail = `whatsapp.${rec.phone}@pendente.beautyroom.local`;
+        const insertRes = await users.insertOne({
+          name: rec.name,
+          email: placeholderEmail,
+          phone: rec.phone,
+          cpf: '',
+          passwordHash: '',
+          pointsBalance: 0,
+          lifetimePoints: 0,
+          rewardsRedeemed: 0,
+          createdAt: now,
+          updatedAt: now
+        });
+        userId = insertRes.insertedId;
+      }
+    } else {
+      return json({ error: 'Selecione uma cliente para lançar pontos.' }, { status: 400 });
+    }
 
     const filter: Record<string, unknown> = { _id: userId };
     if (delta < 0) {

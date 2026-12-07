@@ -19,11 +19,28 @@
     phone: string;
     phoneFormatted: string;
     cpf: string;
+    hasWebAccount?: boolean;
     pointsBalance: number;
     lifetimePoints: number;
     rewardsRedeemed: number;
     createdAt: string | null;
     history: HistoryItem[];
+  }
+
+  interface UnlinkedRecord {
+    recordId: string;
+    name: string;
+    phone: string;
+    phoneFormatted: string;
+  }
+
+  interface QuickPointTarget {
+    kind: 'user' | 'record';
+    id: string;
+    name: string;
+    phoneFormatted: string;
+    pointsBalance: number;
+    hasWebAccount: boolean;
   }
 
   interface ClientRecord {
@@ -163,8 +180,51 @@
     isActive: true
   });
   let clients = $state<AdminClient[]>([]);
+  let unlinkedRecords = $state<UnlinkedRecord[]>([]);
+
+  // Painel de Lançamento Rápido de Pontos (pesquisa + seleção livre de cliente + pontos livres)
+  let quickSearch = $state('');
+  let quickTarget = $state<QuickPointTarget | null>(null);
+  let quickPoints = $state(1);
+  let quickServiceId = $state('whatsapp-direto');
+  let quickCustomName = $state('');
+  let quickNote = $state('');
+  let quickSubmitting = $state(false);
+
+  let quickCandidates = $derived.by(() => {
+    const q = quickSearch.trim().toLowerCase();
+    const qDigits = q.replace(/\D/g, '');
+    const all: QuickPointTarget[] = [
+      ...clients.map((c) => ({
+        kind: 'user' as const,
+        id: c.id,
+        name: c.name,
+        phoneFormatted: c.phoneFormatted,
+        pointsBalance: c.pointsBalance,
+        hasWebAccount: c.hasWebAccount !== false
+      })),
+      ...unlinkedRecords.map((r) => ({
+        kind: 'record' as const,
+        id: r.recordId,
+        name: r.name,
+        phoneFormatted: r.phoneFormatted,
+        pointsBalance: 0,
+        hasWebAccount: false
+      }))
+    ];
+
+    if (!q) return all.slice(0, 8);
+    return all
+      .filter((item) => {
+        const nameMatch = item.name.toLowerCase().includes(q);
+        const phoneMatch = qDigits.length >= 2 && item.phoneFormatted.replace(/\D/g, '').includes(qDigits);
+        return nameMatch || phoneMatch;
+      })
+      .slice(0, 12);
+  });
 
   let awardingClient = $state<AdminClient | null>(null);
+  let awardDelta = $state(1);
   let awardServiceId = $state('cilios-tradicionais');
   let awardCustomName = $state('');
   let awardNote = $state('');
@@ -663,6 +723,7 @@
       stats = data.stats;
       settings = data.settings;
       clients = data.clients || [];
+      unlinkedRecords = data.unlinkedRecords || [];
       cfgPoints = settings.pointsPerReward;
       cfgTitle = settings.rewardTitle;
       cfgDesc = settings.rewardDescription;
@@ -675,15 +736,81 @@
 
   function openAwardModal(client: AdminClient) {
     awardingClient = client;
+    awardDelta = 1;
     awardServiceId = 'cilios-tradicionais';
     awardCustomName = '';
     awardNote = '';
     feedback = null;
   }
 
+  async function handleQuickAwardSubmit(e: SubmitEvent) {
+    e.preventDefault();
+    if (!quickTarget) {
+      feedback = { type: 'error', text: 'Pesquise e selecione uma cliente antes de lançar pontos.' };
+      return;
+    }
+    const pts = Number(quickPoints);
+    if (!Number.isInteger(pts) || pts < 1 || pts > 20) {
+      feedback = { type: 'error', text: 'Informe uma quantidade de pontos entre 1 e 20.' };
+      return;
+    }
+
+    quickSubmitting = true;
+    feedback = null;
+    try {
+      const payload: Record<string, unknown> = {
+        delta: pts,
+        serviceId:
+          quickServiceId === 'outro' || quickServiceId === 'whatsapp-direto' ? '' : quickServiceId,
+        serviceName:
+          quickServiceId === 'outro'
+            ? quickCustomName
+            : quickServiceId === 'whatsapp-direto'
+              ? 'Atendimento direto (WhatsApp / Estúdio)'
+              : '',
+        note: quickNote
+      };
+      if (quickTarget.kind === 'user') {
+        payload.userId = quickTarget.id;
+      } else {
+        payload.recordId = quickTarget.id;
+      }
+
+      const res = await fetch('/api/admin/points', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        feedback = { type: 'error', text: data.error || 'Erro ao lançar pontos.' };
+        return;
+      }
+      feedback = {
+        type: 'success',
+        text: `+${pts} ponto${pts === 1 ? '' : 's'} lançado${pts === 1 ? '' : 's'} para ${quickTarget.name} (novo saldo: ${data.client.pointsBalance} pts)!`
+      };
+      quickTarget = null;
+      quickSearch = '';
+      quickPoints = 1;
+      quickCustomName = '';
+      quickNote = '';
+      await Promise.all([fetchClients(), fetchRecords()]);
+    } catch {
+      feedback = { type: 'error', text: 'Erro de conexão ao lançar pontos.' };
+    } finally {
+      quickSubmitting = false;
+    }
+  }
+
   async function confirmAddPoint(e: SubmitEvent) {
     e.preventDefault();
     if (!awardingClient) return;
+    const pts = Number(awardDelta);
+    if (!Number.isInteger(pts) || pts < 1 || pts > 20) {
+      feedback = { type: 'error', text: 'Informe uma quantidade de pontos entre 1 e 20.' };
+      return;
+    }
     actionBusyId = awardingClient.id;
     feedback = null;
     try {
@@ -692,9 +819,15 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userId: awardingClient.id,
-          delta: 1,
-          serviceId: awardServiceId === 'outro' ? '' : awardServiceId,
-          serviceName: awardServiceId === 'outro' ? awardCustomName : '',
+          delta: pts,
+          serviceId:
+            awardServiceId === 'outro' || awardServiceId === 'whatsapp-direto' ? '' : awardServiceId,
+          serviceName:
+            awardServiceId === 'outro'
+              ? awardCustomName
+              : awardServiceId === 'whatsapp-direto'
+                ? 'Atendimento direto (WhatsApp / Estúdio)'
+                : '',
           note: awardNote
         })
       });
@@ -705,7 +838,7 @@
       }
       feedback = {
         type: 'success',
-        text: `+1 ponto creditado para ${awardingClient.name} (novo saldo: ${data.client.pointsBalance} pts).`
+        text: `+${pts} ponto${pts === 1 ? '' : 's'} creditado${pts === 1 ? '' : 's'} para ${awardingClient.name} (novo saldo: ${data.client.pointsBalance} pts).`
       };
       awardingClient = null;
       await fetchClients();
@@ -1445,6 +1578,148 @@
           </div>
 
           {#if loyaltyTab === 'clients'}
+            <!-- PAINEL DE LANÇAMENTO RÁPIDO DE PONTOS (INCLUI CLIENTES DO WHATSAPP / CADASTROS) -->
+            <form class="quick-award-card" onsubmit={handleQuickAwardSubmit}>
+              <div class="quick-award-head">
+                <div>
+                  <span class="module-kicker">ATENDIMENTO DIRETO / WHATSAPP OU SITE</span>
+                  <h3>✦ Lançar Pontos para Cliente</h3>
+                </div>
+                <span class="quick-hint">Pesquise qualquer cliente do Clube ou de Cadastros de Clientes e insira os pontos livremente.</span>
+              </div>
+
+              {#if !quickTarget}
+                <div class="quick-picker">
+                  <div class="field">
+                    <label for="quick-search">1. Pesquisar e selecionar a cliente</label>
+                    <input
+                      id="quick-search"
+                      type="search"
+                      bind:value={quickSearch}
+                      placeholder="Digite o nome ou WhatsApp da cliente..."
+                    />
+                  </div>
+
+                  {#if quickCandidates.length === 0}
+                    <p class="muted-small">
+                      Nenhuma cliente encontrada com esse termo. Se for uma cliente nova sem conta, cadastre primeiro em <strong>Cadastros de Clientes</strong>.
+                    </p>
+                  {:else}
+                    <div class="candidate-grid">
+                      {#each quickCandidates as cand (`${cand.kind}:${cand.id}`)}
+                        <button
+                          type="button"
+                          class="candidate-btn"
+                          onclick={() => {
+                            quickTarget = cand;
+                            quickPoints = 1;
+                            feedback = null;
+                          }}
+                        >
+                          <div class="cand-name">{cand.name}</div>
+                          <div class="cand-meta">
+                            <span>{cand.phoneFormatted}</span>
+                            {#if cand.kind === 'user'}
+                              <span class="cand-pill">{cand.pointsBalance}/{settings.pointsPerReward} pts</span>
+                            {:else}
+                              <span class="cand-pill studio">📋 Cadastro do Estúdio</span>
+                            {/if}
+                          </div>
+                        </button>
+                      {/each}
+                    </div>
+                  {/if}
+                </div>
+              {:else}
+                <div class="selected-target-bar">
+                  <div>
+                    <strong>{quickTarget.name}</strong> · {quickTarget.phoneFormatted}
+                    <span class="target-sub">
+                      {#if quickTarget.kind === 'user'}
+                        Saldo atual: <strong>{quickTarget.pointsBalance}/{settings.pointsPerReward} pts</strong>
+                      {:else}
+                        Cadastro do Estúdio (0 pts — os pontos ficarão vinculados ao WhatsApp dela)
+                      {/if}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn-ghost-sm"
+                    onclick={() => (quickTarget = null)}
+                  >
+                    Trocar cliente
+                  </button>
+                </div>
+
+                <div class="quick-fields-row">
+                  <div class="field">
+                    <label for="quick-pts">Quantidade de pontos</label>
+                    <div class="pts-picker-row">
+                      {#each [1, 2, 3, 5] as preset}
+                        <button
+                          type="button"
+                          class="preset-pt-btn {quickPoints === preset ? 'active' : ''}"
+                          onclick={() => (quickPoints = preset)}
+                        >
+                          +{preset}
+                        </button>
+                      {/each}
+                      <input
+                        id="quick-pts"
+                        type="number"
+                        min={1}
+                        max={20}
+                        bind:value={quickPoints}
+                        class="pts-num-input"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div class="field">
+                    <label for="quick-srv">Procedimento realizado</label>
+                    <select id="quick-srv" bind:value={quickServiceId}>
+                      <option value="whatsapp-direto">Atendimento direto (WhatsApp / Estúdio)</option>
+                      {#each serviceOptions as srv}
+                        <option value={srv.id}>{srv.name}</option>
+                      {/each}
+                      <option value="outro">Outro procedimento (digitar)</option>
+                    </select>
+                  </div>
+                </div>
+
+                {#if quickServiceId === 'outro'}
+                  <div class="field">
+                    <label for="quick-custom">Nome do procedimento</label>
+                    <input
+                      id="quick-custom"
+                      type="text"
+                      bind:value={quickCustomName}
+                      placeholder="Ex.: Manutenção especial"
+                      required
+                    />
+                  </div>
+                {/if}
+
+                <div class="quick-bottom-row">
+                  <div class="field" style="flex: 1;">
+                    <label for="quick-note">Observação (opcional)</label>
+                    <input
+                      id="quick-note"
+                      type="text"
+                      bind:value={quickNote}
+                      placeholder="Ex.: Agendou direto pelo WhatsApp / migração cartão físico"
+                    />
+                  </div>
+                  <button type="submit" class="btn-dark" disabled={quickSubmitting}>
+                    {quickSubmitting
+                      ? 'Lançando...'
+                      : `Lançar +${quickPoints} ponto${quickPoints === 1 ? '' : 's'}`}
+                  </button>
+                </div>
+              {/if}
+            </form>
+
             <div class="toolbar">
               <form
                 class="search-form"
@@ -1456,7 +1731,7 @@
                 <input
                   type="search"
                   bind:value={searchQuery}
-                  placeholder="Buscar por nome, WhatsApp ou e-mail..."
+                  placeholder="Filtrar lista por nome, WhatsApp ou e-mail..."
                 />
                 <button type="submit" class="btn-dark-sm">Buscar</button>
               </form>
@@ -1475,7 +1750,7 @@
               <p class="center-muted">Atualizando lista...</p>
             {:else if clients.length === 0}
               <div class="empty-card">
-                Nenhuma cliente encontrada no Clube de Fidelidade para este filtro.
+                Nenhuma cliente com pontos no Clube de Fidelidade para este filtro. Use o painel <strong>Lançar Pontos para Cliente</strong> acima para selecionar qualquer cliente cadastrada!
               </div>
             {:else}
               <div class="client-list">
@@ -1489,9 +1764,12 @@
                           {#if canRedeem}
                             <span class="ready-badge">🎉 Pronta p/ resgate</span>
                           {/if}
+                          {#if client.hasWebAccount === false}
+                            <span class="loyalty-link-badge">📋 Via Estúdio (sem senha web ainda)</span>
+                          {/if}
                         </div>
                         <p class="client-contact">
-                          {client.phoneFormatted} · {client.email}
+                          {client.phoneFormatted}{#if client.email} · {client.email}{/if}
                         </p>
                         <div class="mini-stamps">
                           {#each Array.from({ length: settings.pointsPerReward }, (_, i) => i + 1) as n}
@@ -1511,7 +1789,7 @@
                           disabled={actionBusyId === client.id}
                           onclick={() => openAwardModal(client)}
                         >
-                          +1 Ponto
+                          + Pontos
                         </button>
 
                         <button
@@ -1617,16 +1895,41 @@
         if (e.target === e.currentTarget) awardingClient = null;
       }}
     >
-      <div class="modal-card" role="dialog" aria-modal="true" aria-label="Creditar ponto">
-        <h3>Confirmar +1 ponto para {awardingClient.name}</h3>
+      <div class="modal-card" role="dialog" aria-modal="true" aria-label="Creditar pontos">
+        <h3>Lançar pontos para {awardingClient.name}</h3>
         <p class="modal-sub">
           Saldo atual: <strong>{awardingClient.pointsBalance}</strong> / {settings.pointsPerReward} pontos
         </p>
 
         <form onsubmit={confirmAddPoint} class="modal-form">
           <div class="field">
+            <label for="award-qty">Quantidade de pontos</label>
+            <div class="pts-picker-row">
+              {#each [1, 2, 3, 5] as preset}
+                <button
+                  type="button"
+                  class="preset-pt-btn {awardDelta === preset ? 'active' : ''}"
+                  onclick={() => (awardDelta = preset)}
+                >
+                  +{preset}
+                </button>
+              {/each}
+              <input
+                id="award-qty"
+                type="number"
+                min={1}
+                max={20}
+                bind:value={awardDelta}
+                class="pts-num-input"
+                required
+              />
+            </div>
+          </div>
+
+          <div class="field">
             <label for="award-srv">Procedimento concluído</label>
             <select id="award-srv" bind:value={awardServiceId}>
+              <option value="whatsapp-direto">Atendimento direto (WhatsApp / Estúdio)</option>
               {#each serviceOptions as srv}
                 <option value={srv.id}>{srv.name}</option>
               {/each}
@@ -1662,7 +1965,7 @@
               Cancelar
             </button>
             <button type="submit" class="btn-award" disabled={actionBusyId !== null}>
-              Confirmar +1 Ponto
+              Confirmar +{awardDelta} Ponto{awardDelta === 1 ? '' : 's'}
             </button>
           </div>
         </form>
@@ -2669,10 +2972,143 @@
     font-size: 13px;
   }
 
+  /* Lançamento Rápido de Pontos */
+  .quick-award-card {
+    background: var(--ivory);
+    border: 1.5px solid rgba(189, 150, 94, 0.45);
+    border-radius: 20px;
+    padding: clamp(16px, 2.5vw, 22px);
+    display: grid;
+    gap: 14px;
+    box-shadow: 0 10px 24px rgba(62, 42, 32, 0.06);
+  }
+  .quick-award-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .quick-award-head h3 {
+    margin: 2px 0 0;
+    font: 600 20px 'Playfair Display', serif;
+    color: var(--espresso);
+  }
+  .quick-hint {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .quick-picker {
+    display: grid;
+    gap: 10px;
+  }
+  .candidate-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    gap: 8px;
+  }
+  .candidate-btn {
+    text-align: left;
+    background: #fff;
+    border: 1px solid rgba(62, 42, 32, 0.16);
+    border-radius: 12px;
+    padding: 10px 12px;
+    cursor: pointer;
+    transition: all 0.16s ease;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .candidate-btn:hover {
+    border-color: var(--gold);
+    background: #fffaf2;
+    transform: translateY(-1px);
+  }
+  .cand-name {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--espresso);
+  }
+  .cand-meta {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    color: var(--muted);
+  }
+  .cand-pill {
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: rgba(189, 150, 94, 0.18);
+    color: var(--espresso);
+    font-size: 10.5px;
+    font-weight: 700;
+  }
+  .cand-pill.studio {
+    background: rgba(62, 42, 32, 0.08);
+  }
+  .selected-target-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: rgba(189, 150, 94, 0.14);
+    border: 1px solid rgba(189, 150, 94, 0.4);
+    font-size: 13.5px;
+  }
+  .target-sub {
+    display: block;
+    font-size: 12px;
+    color: var(--brown);
+    margin-top: 2px;
+  }
+  .quick-fields-row {
+    display: grid;
+    grid-template-columns: 1fr 1.2fr;
+    gap: 12px;
+  }
+  .quick-bottom-row {
+    display: flex;
+    align-items: flex-end;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .pts-picker-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .preset-pt-btn {
+    padding: 10px 13px;
+    border-radius: 10px;
+    border: 1px solid rgba(62, 42, 32, 0.2);
+    background: #fff;
+    color: var(--espresso);
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .preset-pt-btn.active {
+    background: var(--espresso);
+    color: var(--ivory);
+    border-color: var(--espresso);
+  }
+  .pts-num-input {
+    width: 76px !important;
+    text-align: center;
+    font-weight: 700;
+  }
+
   @media (max-width: 820px) {
     .module-switcher,
     .form-grid-3,
-    .services-cat-grid {
+    .services-cat-grid,
+    .quick-fields-row {
       grid-template-columns: 1fr;
     }
     .kpi-grid {

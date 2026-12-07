@@ -1,6 +1,6 @@
 import { json } from '@sveltejs/kit';
 import { sanitizeText } from '$lib/security';
-import { isAuthenticatedAdmin, serializeClient } from '$lib/server/auth';
+import { formatPhoneBR, isAuthenticatedAdmin, serializeClient } from '$lib/server/auth';
 import { DatabaseUnavailableError, getCollections, getLoyaltySettings } from '$lib/server/db';
 import type { RequestHandler } from './$types';
 
@@ -17,12 +17,13 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
     const q = sanitizeText(url.searchParams.get('q') || '', 80);
     const onlyReady = url.searchParams.get('ready') === '1';
 
-    const [{ users, ledger }, settings] = await Promise.all([
+    const [{ users, ledger, records }, settings] = await Promise.all([
       getCollections(),
       getLoyaltySettings()
     ]);
 
     const filter: Record<string, unknown> = {};
+    const recordFilter: Record<string, unknown> = {};
     if (q) {
       const escaped = escapeRegex(q);
       const digitsOnly = q.replace(/\D/g, '');
@@ -30,18 +31,21 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
         { name: { $regex: escaped, $options: 'i' } },
         { email: { $regex: escaped, $options: 'i' } }
       ];
+      const recOr: Record<string, unknown>[] = [{ name: { $regex: escaped, $options: 'i' } }];
       if (digitsOnly.length >= 3) {
         orClauses.push({ phone: { $regex: escapeRegex(digitsOnly) } });
+        recOr.push({ phone: { $regex: escapeRegex(digitsOnly) } });
       }
       filter.$or = orClauses;
+      recordFilter.$or = recOr;
     }
 
     if (onlyReady) {
       filter.pointsBalance = { $gte: settings.pointsPerReward };
     }
 
-    const [clientDocs, allStatsAgg] = await Promise.all([
-      users.find(filter).sort({ updatedAt: -1, createdAt: -1 }).limit(100).toArray(),
+    const [clientDocs, allStatsAgg, allUserPhones, studioRecords] = await Promise.all([
+      users.find(filter).sort({ updatedAt: -1, createdAt: -1 }).limit(150).toArray(),
       users
         .aggregate<{
           totalClients: number;
@@ -61,8 +65,22 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
             }
           }
         ])
-        .toArray()
+        .toArray(),
+      users.find({}, { projection: { phone: 1 } }).toArray(),
+      onlyReady
+        ? Promise.resolve([])
+        : records.find(recordFilter).sort({ name: 1 }).limit(150).toArray()
     ]);
+
+    const existingPhones = new Set(allUserPhones.map((u) => u.phone));
+    const unlinkedRecords = studioRecords
+      .filter((r) => !existingPhones.has(r.phone))
+      .map((r) => ({
+        recordId: String(r._id),
+        name: r.name,
+        phone: r.phone,
+        phoneFormatted: formatPhoneBR(r.phone)
+      }));
 
     const clientIds = clientDocs.map((c) => c._id!).filter(Boolean);
     const recentEntries =
@@ -70,7 +88,7 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
         ? await ledger
             .find({ userId: { $in: clientIds } })
             .sort({ createdAt: -1 })
-            .limit(300)
+            .limit(350)
             .toArray()
         : [];
 
@@ -87,6 +105,7 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
           serviceId: entry.serviceId || null,
           serviceName: entry.serviceName,
           note: entry.note || '',
+          createdBy: entry.createdBy || 'admin',
           createdAt: entry.createdAt.toISOString()
         });
         ledgerByUser.set(uid, list);
@@ -111,7 +130,8 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
       clients: clientDocs.map((doc) => ({
         ...serializeClient(doc),
         history: ledgerByUser.get(String(doc._id)) || []
-      }))
+      })),
+      unlinkedRecords
     });
   } catch (err: unknown) {
     if (err instanceof DatabaseUnavailableError) {

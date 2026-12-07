@@ -191,7 +191,14 @@
       }
       regPassword = '';
       regConfirm = '';
-      feedback = { type: 'success', text: 'Bem-vinda ao Clube Fidelidade Beauty Room!' };
+      const claimed = Number(data.claimedPoints || 0);
+      feedback = {
+        type: 'success',
+        text:
+          claimed > 0
+            ? `Bem-vinda! Encontramos ${claimed} ponto${claimed === 1 ? '' : 's'} já acumulado${claimed === 1 ? '' : 's'} no estúdio no seu cartão!`
+            : 'Bem-vinda ao Clube Fidelidade Beauty Room!'
+      };
       await loadAccount();
     } catch {
       feedback = { type: 'error', text: 'Erro de conexão. Tente novamente.' };

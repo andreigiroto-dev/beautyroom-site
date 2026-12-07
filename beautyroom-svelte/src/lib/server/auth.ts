@@ -241,14 +241,20 @@ export async function isAuthenticatedAdmin(cookies: Cookies): Promise<boolean> {
   return Boolean(await getAuthenticatedAdmin(cookies));
 }
 
+export function isPlaceholderEmail(email: string): boolean {
+  return typeof email === 'string' && email.endsWith('@pendente.beautyroom.local');
+}
+
 export function serializeClient(user: UserDoc) {
+  const hasWebAccount = Boolean(user.passwordHash);
   return {
     id: String(user._id),
     name: user.name,
-    email: user.email,
+    email: isPlaceholderEmail(user.email) ? '' : user.email,
     phone: user.phone,
     phoneFormatted: formatPhoneBR(user.phone),
     cpf: user.cpf || '',
+    hasWebAccount,
     pointsBalance: user.pointsBalance ?? 0,
     lifetimePoints: user.lifetimePoints ?? 0,
     rewardsRedeemed: user.rewardsRedeemed ?? 0,
