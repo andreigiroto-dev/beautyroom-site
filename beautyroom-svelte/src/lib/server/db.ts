@@ -47,6 +47,18 @@ export interface LoyaltySettingsDoc {
   updatedAt: Date;
 }
 
+export interface ClientRecordDoc {
+  _id?: ObjectId;
+  name: string;
+  phone: string;
+  birthDate: string;
+  birthMonth: number | null;
+  services: string[];
+  notes: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export const DEFAULT_LOYALTY_SETTINGS: Omit<LoyaltySettingsDoc, '_id' | 'updatedAt'> = {
   pointsPerReward: 10,
   rewardTitle: '1 procedimento brinde especial',
@@ -113,13 +125,17 @@ async function ensureIndexes(db: Db): Promise<void> {
   const users = db.collection<UserDoc>('users');
   const sessions = db.collection<SessionDoc>('sessions');
   const ledger = db.collection<PointLedgerDoc>('point_ledger');
+  const records = db.collection<ClientRecordDoc>('client_records');
 
   await Promise.all([
     users.createIndex({ email: 1 }, { unique: true, name: 'uniq_user_email' }),
     users.createIndex({ phone: 1 }, { unique: true, name: 'uniq_user_phone' }),
     sessions.createIndex({ tokenHash: 1 }, { unique: true, name: 'uniq_session_token' }),
     sessions.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0, name: 'ttl_session_exp' }),
-    ledger.createIndex({ userId: 1, createdAt: -1 }, { name: 'idx_ledger_user_date' })
+    ledger.createIndex({ userId: 1, createdAt: -1 }, { name: 'idx_ledger_user_date' }),
+    records.createIndex({ phone: 1 }, { unique: true, name: 'uniq_record_phone' }),
+    records.createIndex({ birthMonth: 1 }, { name: 'idx_record_birth_month' }),
+    records.createIndex({ services: 1 }, { name: 'idx_record_services' })
   ]);
 }
 
@@ -128,13 +144,15 @@ export async function getCollections(): Promise<{
   sessions: Collection<SessionDoc>;
   ledger: Collection<PointLedgerDoc>;
   settings: Collection<LoyaltySettingsDoc>;
+  records: Collection<ClientRecordDoc>;
 }> {
   const db = await getDb();
   return {
     users: db.collection<UserDoc>('users'),
     sessions: db.collection<SessionDoc>('sessions'),
     ledger: db.collection<PointLedgerDoc>('point_ledger'),
-    settings: db.collection<LoyaltySettingsDoc>('loyalty_settings')
+    settings: db.collection<LoyaltySettingsDoc>('loyalty_settings'),
+    records: db.collection<ClientRecordDoc>('client_records')
   };
 }
 
