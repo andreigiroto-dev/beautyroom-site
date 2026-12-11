@@ -1,5 +1,5 @@
 <script lang="ts">
-  let { onOpenBooking } = $props<{ onOpenBooking: (serviceId?: string) => void }>();
+  let { onOpenBooking }: { onOpenBooking: (serviceId?: string) => void } = $props();
 </script>
 
 <section class="contact" id="contato">

@@ -8,11 +8,11 @@
     onOpenBooking,
     loggedUser = null,
     pointsPerReward = 10
-  } = $props<{
+  }: {
     onOpenBooking: (serviceId?: string) => void;
     loggedUser?: NavUser | null;
     pointsPerReward?: number;
-  }>();
+  } = $props();
   let menuOpen = $state(false);
 
   function toggleMenu() {

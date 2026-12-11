@@ -1,14 +1,17 @@
 import { json } from '@sveltejs/kit';
 import { sanitizeText } from '$lib/security';
-import { isAuthenticatedAdmin } from '$lib/server/auth';
+import { getAuthenticatedAdmin } from '$lib/server/auth';
 import { DatabaseUnavailableError, getCollections } from '$lib/server/db';
+import { registrarLog } from '$lib/server/glitchtip';
 import type { RequestHandler } from './$types';
 
-export const PUT: RequestHandler = async ({ request, cookies }) => {
+export const PUT: RequestHandler = async ({ request, cookies, locals }) => {
   try {
-    if (!(await isAuthenticatedAdmin(cookies))) {
+    const admin = await getAuthenticatedAdmin(cookies);
+    if (!admin) {
       return json({ error: 'Acesso não autorizado.' }, { status: 401 });
     }
+    locals.authUser = { id: admin.username, name: admin.username };
 
     const body = await request.json();
     const pointsPerReward = Number(body?.pointsPerReward);
@@ -36,6 +39,22 @@ export const PUT: RequestHandler = async ({ request, cookies }) => {
     };
 
     await settings.updateOne({ _id: 'default' }, { $set: updated }, { upsert: true });
+    registrarLog(
+      'info',
+      `Auditoria: configurações do Clube Fidelidade atualizadas por ${admin.username}`,
+      {
+        categoria: 'auditoria',
+        acao: 'fidelidade.configurar_premio',
+        ator: admin.username,
+        alvo: 'loyalty_settings:default',
+        detalhes: JSON.stringify({
+          pointsPerReward: updated.pointsPerReward,
+          rewardTitle: updated.rewardTitle,
+          isActive: updated.isActive
+        })
+      },
+      { sentryTraceId: locals.sentryTraceId }
+    );
 
     return json({
       settings: {

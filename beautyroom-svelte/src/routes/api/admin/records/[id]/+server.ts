@@ -7,8 +7,9 @@ import {
   resolveValidServiceIds,
   sanitizeText
 } from '$lib/security';
-import { formatPhoneBR, isAuthenticatedAdmin, normalizePhoneBR } from '$lib/server/auth';
+import { formatPhoneBR, getAuthenticatedAdmin, normalizePhoneBR } from '$lib/server/auth';
 import { DatabaseUnavailableError, getCollections } from '$lib/server/db';
+import { registrarLog } from '$lib/server/glitchtip';
 import type { RequestHandler } from './$types';
 
 function parseBirthDate(raw: unknown): { birthDate: string; birthMonth: number | null; valid: boolean } {
@@ -45,11 +46,13 @@ function sanitizeMultiline(input: unknown, maxLength = 1000): string {
     .slice(0, maxLength);
 }
 
-export const PUT: RequestHandler = async ({ params, request, cookies }) => {
+export const PUT: RequestHandler = async ({ params, request, cookies, locals }) => {
   try {
-    if (!(await isAuthenticatedAdmin(cookies))) {
+    const admin = await getAuthenticatedAdmin(cookies);
+    if (!admin) {
       return json({ error: 'Acesso não autorizado.' }, { status: 401 });
     }
+    locals.authUser = { id: admin.username, name: admin.username };
 
     if (!ObjectId.isValid(params.id)) {
       return json({ error: 'ID de cadastro inválido.' }, { status: 400 });
@@ -102,6 +105,18 @@ export const PUT: RequestHandler = async ({ params, request, cookies }) => {
     if (!updated) {
       return json({ error: 'Cadastro não encontrado.' }, { status: 404 });
     }
+    registrarLog(
+      'info',
+      `Auditoria: ficha de cliente atualizada por ${admin.username}`,
+      {
+        categoria: 'auditoria',
+        acao: 'clientes.editar_ficha',
+        ator: admin.username,
+        alvo: String(updated._id),
+        detalhes: JSON.stringify({ servicosCount: services.length })
+      },
+      { sentryTraceId: locals.sentryTraceId }
+    );
 
     return json({
       record: {
@@ -126,11 +141,13 @@ export const PUT: RequestHandler = async ({ params, request, cookies }) => {
   }
 };
 
-export const DELETE: RequestHandler = async ({ params, cookies }) => {
+export const DELETE: RequestHandler = async ({ params, cookies, locals }) => {
   try {
-    if (!(await isAuthenticatedAdmin(cookies))) {
+    const admin = await getAuthenticatedAdmin(cookies);
+    if (!admin) {
       return json({ error: 'Acesso não autorizado.' }, { status: 401 });
     }
+    locals.authUser = { id: admin.username, name: admin.username };
 
     if (!ObjectId.isValid(params.id)) {
       return json({ error: 'ID de cadastro inválido.' }, { status: 400 });
@@ -141,6 +158,18 @@ export const DELETE: RequestHandler = async ({ params, cookies }) => {
     if (res.deletedCount === 0) {
       return json({ error: 'Cadastro não encontrado.' }, { status: 404 });
     }
+    registrarLog(
+      'info',
+      `Auditoria: ficha de cliente excluída por ${admin.username}`,
+      {
+        categoria: 'auditoria',
+        acao: 'clientes.excluir_ficha',
+        ator: admin.username,
+        alvo: params.id,
+        detalhes: '{}'
+      },
+      { sentryTraceId: locals.sentryTraceId }
+    );
 
     return json({ ok: true });
   } catch (err: unknown) {

@@ -7,14 +7,16 @@ import {
 } from '$lib/server/auth';
 import { DatabaseUnavailableError, getCollections } from '$lib/server/db';
 import { decryptTotpSecret, verifyTotpCode } from '$lib/server/totp';
+import { registrarLog } from '$lib/server/glitchtip';
 import type { RequestHandler } from './$types';
 
-export const GET: RequestHandler = async ({ cookies }) => {
+export const GET: RequestHandler = async ({ cookies, locals }) => {
   try {
     const current = await getAuthenticatedAdmin(cookies);
     if (!current) {
       return json({ error: 'Acesso não autorizado.' }, { status: 401 });
     }
+    locals.authUser = { id: current.username, name: current.username };
 
     const { adminUsers } = await getCollections();
     const list = await adminUsers
@@ -53,12 +55,14 @@ export const GET: RequestHandler = async ({ cookies }) => {
   }
 };
 
-export const POST: RequestHandler = async ({ request, cookies }) => {
+export const POST: RequestHandler = async ({ request, cookies, locals, getClientAddress }) => {
   try {
     const current = await getAuthenticatedAdmin(cookies);
     if (!current) {
       return json({ error: 'Acesso não autorizado.' }, { status: 401 });
     }
+    locals.authUser = { id: current.username, name: current.username };
+    const ip = getClientAddress();
 
     const body = await request.json();
     const action = sanitizeText(body?.action, 30);
@@ -104,6 +108,18 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
         { _id: currentDoc._id },
         { $set: { passwordHash: newHash, updatedAt: new Date() } }
       );
+      registrarLog(
+        'info',
+        'Senha administrativa alterada',
+        { categoria: 'autenticacao', evento: 'admin_troca_senha_ok', motivo: 'ok', 'user.name': current.username, 'client.address': ip },
+        { sentryTraceId: locals.sentryTraceId }
+      );
+      registrarLog(
+        'info',
+        `Auditoria: ${current.username} alterou a própria senha administrativa`,
+        { categoria: 'auditoria', acao: 'admin.troca_senha', ator: current.username, alvo: current.username, detalhes: '{}' },
+        { sentryTraceId: locals.sentryTraceId }
+      );
 
       return json({ ok: true, message: 'Sua senha administrativa foi atualizada com sucesso.' });
     }
@@ -133,6 +149,18 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
         }
       );
       await sessions.deleteMany({ adminUsername: target.username });
+      registrarLog(
+        'info',
+        'Reset de senha e 2FA de conta administrativa',
+        { categoria: 'autenticacao', evento: 'admin_reset_2fa', motivo: 'reset_manual', 'user.name': target.username, 'client.address': ip },
+        { sentryTraceId: locals.sentryTraceId }
+      );
+      registrarLog(
+        'info',
+        `Auditoria: ${current.username} redefiniu senha e 2FA de ${target.username}`,
+        { categoria: 'auditoria', acao: 'admin.reset_2fa', ator: current.username, alvo: target.username, detalhes: '{}' },
+        { sentryTraceId: locals.sentryTraceId }
+      );
 
       return json({
         ok: true,

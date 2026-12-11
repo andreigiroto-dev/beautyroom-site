@@ -8,11 +8,18 @@ import {
   serializeClient
 } from '$lib/server/auth';
 import { DatabaseUnavailableError, getCollections, getLoyaltySettings } from '$lib/server/db';
+import { registrarLog } from '$lib/server/glitchtip';
 import type { RequestHandler } from './$types';
 
-export const POST: RequestHandler = async ({ request, cookies, getClientAddress }) => {
+export const POST: RequestHandler = async ({ request, cookies, locals, getClientAddress }) => {
   const ip = getClientAddress();
   if (!checkRateLimit(`register:${ip}`, 10, 15 * 60 * 1000)) {
+    registrarLog(
+      'warn',
+      'Bloqueio por excesso de tentativas no cadastro de cliente',
+      { categoria: 'autenticacao', evento: 'cliente_cadastro_bloqueado', motivo: 'rate_limit', 'client.address': ip },
+      { sentryTraceId: locals.sentryTraceId }
+    );
     return json(
       { error: 'Muitas tentativas de cadastro. Aguarde alguns minutos e tente novamente.' },
       { status: 429 }
@@ -89,6 +96,13 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
       }
 
       await createSession(cookies, 'client', claimed._id);
+      locals.authUser = { id: String(claimed._id), name: claimed.name };
+      registrarLog(
+        'info',
+        'Conta de cliente vinculada a pontos do estúdio',
+        { categoria: 'autenticacao', evento: 'cliente_cadastro_vinculado', motivo: 'ok', 'user.name': claimed.name, 'client.address': ip },
+        { sentryTraceId: locals.sentryTraceId }
+      );
       const settings = await getLoyaltySettings();
 
       return json(
@@ -122,6 +136,13 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 
     const insertRes = await users.insertOne(newUser);
     await createSession(cookies, 'client', insertRes.insertedId);
+    locals.authUser = { id: String(insertRes.insertedId), name: newUser.name };
+    registrarLog(
+      'info',
+      'Nova conta de cliente criada',
+      { categoria: 'autenticacao', evento: 'cliente_cadastro_ok', motivo: 'ok', 'user.name': newUser.name, 'client.address': ip },
+      { sentryTraceId: locals.sentryTraceId }
+    );
     const settings = await getLoyaltySettings();
 
     return json(

@@ -31,6 +31,12 @@ jobs:
       - name: Instalar dependências
         run: npm ci
 
+      - name: Rodar testes unitários (Vitest)
+        run: npm test
+
+      - name: Validar tipagem SvelteKit (svelte-check)
+        run: npm run check
+
       - name: Compilar build de produção (adapter-node)
         run: npm run build
 
@@ -45,12 +51,14 @@ jobs:
           MP_ACCESS_TOKEN: ${{ secrets.MP_ACCESS_TOKEN }}
           MONGODB_URI: ${{ secrets.MONGODB_URI }}
           ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          GLITCHTIP_DSN: ${{ secrets.GLITCHTIP_DSN }}
+          DEPLOY_SHA: ${{ github.sha }}
         with:
           host: ${{ secrets.VPS_HOST }}
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           port: 22
-          envs: MP_ACCESS_TOKEN,MONGODB_URI,ADMIN_PASSWORD
+          envs: MP_ACCESS_TOKEN,MONGODB_URI,ADMIN_PASSWORD,GLITCHTIP_DSN,DEPLOY_SHA
           script: |
             set -euo pipefail
 
@@ -75,6 +83,15 @@ jobs:
               chown 1000:1000 /etc/beautyroom/secrets/admin_password
               chmod 0400 /etc/beautyroom/secrets/admin_password
             fi
+            if [ -n "${GLITCHTIP_DSN:-}" ]; then
+              printf '%s' "${GLITCHTIP_DSN}" > /etc/beautyroom/secrets/glitchtip_dsn
+              chown 1000:1000 /etc/beautyroom/secrets/glitchtip_dsn
+              chmod 0400 /etc/beautyroom/secrets/glitchtip_dsn
+            elif [ ! -f /etc/beautyroom/secrets/glitchtip_dsn ]; then
+              : > /etc/beautyroom/secrets/glitchtip_dsn
+              chown 1000:1000 /etc/beautyroom/secrets/glitchtip_dsn
+              chmod 0400 /etc/beautyroom/secrets/glitchtip_dsn
+            fi
 
             echo "==> Atualizando repositório /opt/apps/beautyroom (branch main)..."
             cd /opt/apps/beautyroom
@@ -83,7 +100,7 @@ jobs:
             git pull --ff-only origin main
 
             echo "==> Reconstruindo e reiniciando apenas beautyroom-web..."
-            docker compose -f docker-compose.vps.yml up -d --build --remove-orphans
+            DEPLOY_SHA="${DEPLOY_SHA:-$(git rev-parse --short HEAD)}" docker compose -f docker-compose.vps.yml up -d --build --remove-orphans
 
             echo "==> Aguardando healthcheck ficar saudável..."
             for i in $(seq 1 20); do

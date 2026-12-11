@@ -50,12 +50,12 @@
     selectedServiceId = $bindable(""),
     loggedUser = null,
     pointsPerReward = 10,
-  } = $props<{
+  }: {
     isOpen: boolean;
     selectedServiceId: string;
     loggedUser?: OptionalLoggedUser | null;
     pointsPerReward?: number;
-  }>();
+  } = $props();
 
   // Lista de procedimentos selecionados (permite marcar e desmarcar qualquer item, inclusive o 1º)
   let selectedServiceIds = $state<string[]>([]);

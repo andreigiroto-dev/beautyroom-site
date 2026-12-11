@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ArrowUpRight } from 'lucide-svelte';
   import { SERVICES } from '$lib/config';
-  let { onOpenBooking } = $props<{ onOpenBooking: (serviceId?: string) => void }>();
+  let { onOpenBooking }: { onOpenBooking: (serviceId?: string) => void } = $props();
   const serviceList = Object.values(SERVICES);
 </script>
 

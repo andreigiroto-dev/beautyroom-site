@@ -34,10 +34,14 @@ services:
       - HOST_HEADER=host
       - ADDRESS_HEADER=cf-connecting-ip
       - XFF_DEPTH=1
+      - GLITCHTIP_DSN=${GLITCHTIP_DSN:-}
+      - APP_RELEASE=${DEPLOY_SHA:-}
+      - GLITCHTIP_TRACES_RATE=${GLITCHTIP_TRACES_RATE:-1}
     secrets:
       - mp_access_token
       - mongodb_uri
       - admin_password
+      - glitchtip_dsn
     networks:
       - beautyroom_net
       - vps_db_net
@@ -117,6 +121,8 @@ secrets:
     file: /etc/beautyroom/secrets/mongodb_uri
   admin_password:
     file: /etc/beautyroom/secrets/admin_password
+  glitchtip_dsn:
+    file: /etc/beautyroom/secrets/glitchtip_dsn
 
 networks:
   beautyroom_net:

@@ -10,11 +10,15 @@ import {
 } from '$lib/server/auth';
 import { DatabaseUnavailableError, getCollections } from '$lib/server/db';
 import { decryptTotpSecret, verifyTotpCode } from '$lib/server/totp';
+import { registrarLog } from '$lib/server/glitchtip';
 import type { RequestHandler } from './$types';
 
-export const GET: RequestHandler = async ({ cookies }) => {
+export const GET: RequestHandler = async ({ cookies, locals }) => {
   try {
     const admin = await getAuthenticatedAdmin(cookies);
+    if (admin) {
+      locals.authUser = { id: admin.username, name: admin.username };
+    }
     return json({
       authenticated: Boolean(admin),
       admin
@@ -27,9 +31,15 @@ export const GET: RequestHandler = async ({ cookies }) => {
   }
 };
 
-export const POST: RequestHandler = async ({ request, cookies, getClientAddress }) => {
+export const POST: RequestHandler = async ({ request, cookies, locals, getClientAddress }) => {
   const ip = getClientAddress();
   if (!checkRateLimit(`admin-login:${ip}`, 12, 15 * 60 * 1000)) {
+    registrarLog(
+      'warn',
+      'Bloqueio por tentativas excessivas no login admin',
+      { categoria: 'autenticacao', evento: 'admin_login_bloqueado', motivo: 'rate_limit', 'client.address': ip },
+      { sentryTraceId: locals.sentryTraceId }
+    );
     return json(
       { error: 'Muitas tentativas de acesso. Aguarde 15 minutos e tente novamente.' },
       { status: 429 }
@@ -53,6 +63,12 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 
       if (!checkRateLimit(`admin-totp:${ip}:${pendingUsername}`, 6, 5 * 60 * 1000)) {
         await destroySession(cookies, 'admin_2fa_pending');
+        registrarLog(
+          'warn',
+          'Bloqueio por excesso de tentativas no 2FA admin',
+          { categoria: 'autenticacao', evento: 'admin_2fa_bloqueado', motivo: 'rate_limit', 'user.name': pendingUsername, 'client.address': ip },
+          { sentryTraceId: locals.sentryTraceId }
+        );
         return json(
           { error: 'Muitas tentativas de código 2FA. Faça login novamente.', restart: true },
           { status: 429 }
@@ -73,6 +89,12 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
       const plainSecret = decryptTotpSecret(admin.totpSecretEnc);
       const check = verifyTotpCode(plainSecret, code, admin.lastTotpStep);
       if (!check.valid || check.step === null) {
+        registrarLog(
+          'warn',
+          'Falha na verificação 2FA do admin',
+          { categoria: 'autenticacao', evento: 'admin_2fa_falha', motivo: 'codigo_invalido_ou_reutilizado', 'user.name': admin.username, 'client.address': ip },
+          { sentryTraceId: locals.sentryTraceId }
+        );
         return json(
           { error: 'Código do Google Authenticator inválido ou já utilizado. Aguarde o próximo código.' },
           { status: 401 }
@@ -92,6 +114,13 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 
       await destroySession(cookies, 'admin_2fa_pending');
       await createSession(cookies, 'admin', null, admin.username);
+      locals.authUser = { id: admin.username, name: admin.username };
+      registrarLog(
+        'info',
+        'Login administrativo com 2FA concluído',
+        { categoria: 'autenticacao', evento: 'admin_login_ok', motivo: 'ok', 'user.name': admin.username, 'client.address': ip },
+        { sentryTraceId: locals.sentryTraceId }
+      );
 
       return json({
         authenticated: true,
@@ -113,10 +142,22 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 
     const admin = await adminUsers.findOne({ username });
     if (!admin) {
+      registrarLog(
+        'warn',
+        'Tentativa de login admin com usuário inexistente',
+        { categoria: 'autenticacao', evento: 'admin_login_falha', motivo: 'usuario_inexistente', 'user.name': username, 'client.address': ip },
+        { sentryTraceId: locals.sentryTraceId }
+      );
       return json({ error: 'Usuário ou senha inválidos.' }, { status: 401 });
     }
 
     if (!admin.isConfigured || !admin.totpEnabled || !admin.passwordHash) {
+      registrarLog(
+        'warn',
+        'Tentativa de login admin em conta pendente de ativação',
+        { categoria: 'autenticacao', evento: 'admin_login_falha', motivo: 'conta_nao_ativada', 'user.name': admin.username, 'client.address': ip },
+        { sentryTraceId: locals.sentryTraceId }
+      );
       return json(
         {
           needsSetup: true,
@@ -129,6 +170,12 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
 
     const passOk = await verifyPassword(password, admin.passwordHash);
     if (!passOk) {
+      registrarLog(
+        'warn',
+        'Tentativa de login admin com senha incorreta',
+        { categoria: 'autenticacao', evento: 'admin_login_falha', motivo: 'senha_incorreta', 'user.name': admin.username, 'client.address': ip },
+        { sentryTraceId: locals.sentryTraceId }
+      );
       return json({ error: 'Usuário ou senha inválidos.' }, { status: 401 });
     }
 

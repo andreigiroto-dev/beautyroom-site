@@ -12,9 +12,10 @@ import {
   getCollections,
   getLoyaltySettings
 } from '$lib/server/db';
+import { registrarLog } from '$lib/server/glitchtip';
 import type { RequestHandler } from './$types';
 
-export const GET: RequestHandler = async ({ cookies }) => {
+export const GET: RequestHandler = async ({ cookies, locals }) => {
   try {
     const settings = await getLoyaltySettings();
     const publicSettings = {
@@ -28,6 +29,7 @@ export const GET: RequestHandler = async ({ cookies }) => {
     if (!user) {
       return json({ authenticated: false, user: null, ledger: [], settings: publicSettings });
     }
+    locals.authUser = { id: String(user._id), name: user.name };
 
     const { ledger } = await getCollections();
     const entries = await ledger
@@ -70,12 +72,13 @@ export const GET: RequestHandler = async ({ cookies }) => {
   }
 };
 
-export const PATCH: RequestHandler = async ({ request, cookies }) => {
+export const PATCH: RequestHandler = async ({ request, cookies, locals, getClientAddress }) => {
   try {
     const user = await getAuthenticatedClient(cookies);
     if (!user || !user._id) {
       return json({ error: 'Sessão expirada. Faça login novamente.' }, { status: 401 });
     }
+    locals.authUser = { id: String(user._id), name: user.name };
 
     const body = await request.json();
     const updates: Record<string, unknown> = { updatedAt: new Date() };
@@ -100,12 +103,24 @@ export const PATCH: RequestHandler = async ({ request, cookies }) => {
       const currentPassword = typeof body?.currentPassword === 'string' ? body.currentPassword : '';
       const newPassword = typeof body?.newPassword === 'string' ? body.newPassword : '';
       if (!(await verifyPassword(currentPassword, user.passwordHash))) {
+        registrarLog(
+          'warn',
+          'Falha na troca de senha de cliente (senha atual incorreta)',
+          { categoria: 'autenticacao', evento: 'cliente_troca_senha_falha', motivo: 'senha_atual_incorreta', 'user.name': user.name, 'client.address': getClientAddress() },
+          { sentryTraceId: locals.sentryTraceId }
+        );
         return json({ error: 'Senha atual incorreta.' }, { status: 400 });
       }
       if (newPassword.length < 8 || newPassword.length > 128) {
         return json({ error: 'A nova senha deve ter entre 8 e 128 caracteres.' }, { status: 400 });
       }
       updates.passwordHash = await hashPassword(newPassword);
+      registrarLog(
+        'info',
+        'Senha de cliente alterada com sucesso',
+        { categoria: 'autenticacao', evento: 'cliente_troca_senha_ok', motivo: 'ok', 'user.name': user.name, 'client.address': getClientAddress() },
+        { sentryTraceId: locals.sentryTraceId }
+      );
     }
 
     const { users } = await getCollections();

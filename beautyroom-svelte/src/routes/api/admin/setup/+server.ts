@@ -15,11 +15,18 @@ import {
   generateTotpSecret,
   verifyTotpCode
 } from '$lib/server/totp';
+import { registrarLog } from '$lib/server/glitchtip';
 import type { RequestHandler } from './$types';
 
-export const POST: RequestHandler = async ({ request, cookies, getClientAddress }) => {
+export const POST: RequestHandler = async ({ request, cookies, locals, getClientAddress }) => {
   const ip = getClientAddress();
   if (!checkRateLimit(`admin-setup:${ip}`, 10, 15 * 60 * 1000)) {
+    registrarLog(
+      'warn',
+      'Bloqueio por excesso de tentativas na ativação admin 2FA',
+      { categoria: 'autenticacao', evento: 'admin_setup_bloqueado', motivo: 'rate_limit', 'client.address': ip },
+      { sentryTraceId: locals.sentryTraceId }
+    );
     return json(
       { error: 'Muitas tentativas de ativação. Aguarde alguns minutos.' },
       { status: 429 }
@@ -40,6 +47,12 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
     }
 
     if (!verifyAdminPassword(activationKey)) {
+      registrarLog(
+        'warn',
+        'Falha na ativação admin 2FA (chave de ativação inválida)',
+        { categoria: 'autenticacao', evento: 'admin_setup_falha', motivo: 'chave_ativacao_invalida', 'user.name': username, 'client.address': ip },
+        { sentryTraceId: locals.sentryTraceId }
+      );
       return json({ error: 'Chave de ativação inválida.' }, { status: 401 });
     }
 
@@ -136,6 +149,19 @@ export const POST: RequestHandler = async ({ request, cookies, getClientAddress 
     );
 
     await createSession(cookies, 'admin', null, admin.username);
+    locals.authUser = { id: admin.username, name: admin.username };
+    registrarLog(
+      'info',
+      'Conta administrativa ativada com senha pessoal e Google Authenticator',
+      { categoria: 'autenticacao', evento: 'admin_setup_ok', motivo: 'ok', 'user.name': admin.username, 'client.address': ip },
+      { sentryTraceId: locals.sentryTraceId }
+    );
+    registrarLog(
+      'info',
+      `Auditoria: conta administrativa ${admin.username} ativada com 2FA`,
+      { categoria: 'auditoria', acao: 'admin.ativar_2fa', ator: admin.username, alvo: admin.username, detalhes: '{}' },
+      { sentryTraceId: locals.sentryTraceId }
+    );
 
     return json({
       authenticated: true,

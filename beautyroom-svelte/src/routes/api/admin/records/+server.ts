@@ -6,12 +6,13 @@ import {
   resolveValidServiceIds,
   sanitizeText
 } from '$lib/security';
-import { formatPhoneBR, isAuthenticatedAdmin, normalizePhoneBR } from '$lib/server/auth';
+import { formatPhoneBR, getAuthenticatedAdmin, normalizePhoneBR } from '$lib/server/auth';
 import {
   DatabaseUnavailableError,
   getCollections,
   type ClientRecordDoc
 } from '$lib/server/db';
+import { registrarLog } from '$lib/server/glitchtip';
 import type { RequestHandler } from './$types';
 
 function escapeRegex(str: string): string {
@@ -76,11 +77,13 @@ function serializeRecord(
   };
 }
 
-export const GET: RequestHandler = async ({ url, cookies }) => {
+export const GET: RequestHandler = async ({ url, cookies, locals }) => {
   try {
-    if (!(await isAuthenticatedAdmin(cookies))) {
+    const admin = await getAuthenticatedAdmin(cookies);
+    if (!admin) {
       return json({ error: 'Acesso não autorizado.' }, { status: 401 });
     }
+    locals.authUser = { id: admin.username, name: admin.username };
 
     const q = sanitizeText(url.searchParams.get('q') || '', 80);
     const serviceFilter = sanitizeText(url.searchParams.get('service') || '', 60);
@@ -154,11 +157,13 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
   }
 };
 
-export const POST: RequestHandler = async ({ request, cookies }) => {
+export const POST: RequestHandler = async ({ request, cookies, locals }) => {
   try {
-    if (!(await isAuthenticatedAdmin(cookies))) {
+    const admin = await getAuthenticatedAdmin(cookies);
+    if (!admin) {
       return json({ error: 'Acesso não autorizado.' }, { status: 401 });
     }
+    locals.authUser = { id: admin.username, name: admin.username };
 
     const body = await request.json();
     const name = sanitizeText(body?.name, 80);
@@ -199,6 +204,18 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
     };
 
     const insertRes = await records.insertOne(newDoc);
+    registrarLog(
+      'info',
+      `Auditoria: novo cadastro de cliente criado por ${admin.username}`,
+      {
+        categoria: 'auditoria',
+        acao: 'clientes.criar_ficha',
+        ator: admin.username,
+        alvo: String(insertRes.insertedId),
+        detalhes: JSON.stringify({ servicosCount: services.length, possuiNascimento: Boolean(birth.birthDate) })
+      },
+      { sentryTraceId: locals.sentryTraceId }
+    );
     return json(
       { record: serializeRecord({ ...newDoc, _id: insertRes.insertedId }) },
       { status: 201 }
