@@ -7,6 +7,7 @@ import {
   resolveValidServiceIds,
   sanitizeText
 } from '$lib/security';
+import { registrarLog, reportarErro } from '$lib/server/glitchtip';
 import type { RequestHandler } from './$types';
 
 const DOCKER_SECRET_PATH = '/run/secrets/mp_access_token';
@@ -158,6 +159,14 @@ export const POST: RequestHandler = async ({ request }) => {
       mpHeaders['X-meli-session-id'] = deviceId.trim();
     }
 
+    registrarLog('info', `Iniciando pagamento ${paymentMethod} (${selectedServices.length} procedimento(s), R$ ${authoritativeAmount.toFixed(2)})`, {
+      categoria: 'pagamento',
+      evento: 'pagamento_inicio',
+      metodo: paymentMethod,
+      qtd_servicos: selectedServices.length,
+      valor: authoritativeAmount
+    });
+
     const mpRes = await fetch('https://api.mercadopago.com/v1/payments', {
       method: 'POST',
       headers: mpHeaders,
@@ -170,10 +179,12 @@ export const POST: RequestHandler = async ({ request }) => {
       const causeCodes = Array.isArray(paymentData?.cause)
         ? paymentData.cause.map((c: { code?: unknown }) => c?.code).filter(Boolean)
         : [];
-      console.warn('[MP] Payment API error:', {
-        httpStatus: mpRes.status,
-        error: paymentData?.error,
-        causeCodes
+      registrarLog('warn', `Erro API Mercado Pago HTTP ${mpRes.status}`, {
+        categoria: 'pagamento',
+        evento: 'pagamento_erro_api',
+        mp_http_status: mpRes.status,
+        mp_error: String(paymentData?.error || ''),
+        mp_causes: causeCodes.join(',')
       });
       return json(
         {
@@ -185,10 +196,12 @@ export const POST: RequestHandler = async ({ request }) => {
 
     if (paymentData.status === 'rejected') {
       const detail = String(paymentData.status_detail || '');
-      console.warn('[MP] Payment rejected:', {
-        paymentId: paymentData.id,
-        statusDetail: detail,
-        paymentMethodId: paymentData.payment_method_id
+      registrarLog('warn', `Pagamento recusado (${detail || 'sem_detalhe'})`, {
+        categoria: 'pagamento',
+        evento: 'pagamento_recusado',
+        mp_payment_id: String(paymentData.id || ''),
+        status_detail: detail,
+        payment_method_id: String(paymentData.payment_method_id || '')
       });
       return json({
         id: paymentData.id,
@@ -202,6 +215,15 @@ export const POST: RequestHandler = async ({ request }) => {
       });
     }
 
+    registrarLog('info', `Pagamento processado com status=${paymentData.status}`, {
+      categoria: 'pagamento',
+      evento: 'pagamento_ok',
+      mp_payment_id: String(paymentData.id || ''),
+      status: String(paymentData.status || ''),
+      payment_method_id: String(paymentData.payment_method_id || ''),
+      valor: authoritativeAmount
+    });
+
     return json({
       id: paymentData.id,
       status: paymentData.status,
@@ -209,7 +231,8 @@ export const POST: RequestHandler = async ({ request }) => {
       payment_method_id: paymentData.payment_method_id,
       transaction_amount: paymentData.transaction_amount
     });
-  } catch {
+  } catch (err) {
+    reportarErro(err, { origem: 'server', metodo: 'POST', rota: '/api/process_payment', status: 500 });
     return json({ error: 'Erro interno ao processar pagamento.' }, { status: 500 });
   }
 };

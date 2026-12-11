@@ -1,7 +1,9 @@
 import type { Handle, HandleServerError } from '@sveltejs/kit/hooks';
 import {
+  atualizarUsuarioCorrelacao,
   derivarSentryTraceId,
   deveIgnorarRotaAcesso,
+  executarComCorrelacao,
   gerarTraceId,
   iniciarEspelhoAuditoriaMongo,
   instalarEspelhoConsole,
@@ -36,81 +38,106 @@ function getSafeClientAddress(event: Parameters<Handle>[0]['event']): string {
 }
 
 export const handle: Handle = async ({ event, resolve }) => {
-  const traceId = gerarTraceId(event.request.headers.get('x-request-id'));
-  const sentryTraceId = derivarSentryTraceId(traceId);
-  event.locals.traceId = traceId;
+  const incomingId =
+    event.request.headers.get('x-correlation-id') || event.request.headers.get('x-request-id');
+  const correlatorId = gerarTraceId(incomingId);
+  const sentryTraceId = derivarSentryTraceId(correlatorId);
+
+  event.locals.correlatorId = correlatorId;
+  event.locals.traceId = correlatorId;
   event.locals.sentryTraceId = sentryTraceId;
+
+  const pathname = event.url.pathname;
+  const metodo = event.request.method;
+  const rota = event.route?.id || pathname;
+  const clientAddr = getSafeClientAddress(event);
 
   const startEpochSec = Date.now() / 1000;
   const startPerf = performance.now();
 
-  const response = await resolve(event);
-
-  for (const [header, value] of Object.entries(SECURITY_HEADERS)) {
-    if (!response.headers.has(header)) {
-      response.headers.set(header, value);
-    }
-  }
-  response.headers.set('x-trace-id', traceId);
-
-  const pathname = event.url.pathname;
-  const status = response.status;
-  const duracaoMs = Math.round((performance.now() - startPerf) * 100) / 100;
-  const endEpochSec = startEpochSec + duracaoMs / 1000;
-
-  if (!deveIgnorarRotaAcesso(pathname)) {
-    const metodo = event.request.method;
-    const rota = event.route?.id || pathname;
-    const clientAddr = getSafeClientAddress(event);
-    const userAgent = mascararTexto(event.request.headers.get('user-agent') || '', 200);
-    const nivel = status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info';
-
-    registrarLog(
-      nivel,
-      `${metodo} ${pathname} ${status} (${duracaoMs}ms)`,
-      {
-        categoria: 'acesso',
-        'http.request.method': metodo,
-        'http.route': rota,
-        'url.path': pathname,
-        'http.response.status_code': status,
-        duracao_ms: duracaoMs,
-        'client.address': clientAddr,
-        'user_agent.original': userAgent,
-        'user.id': event.locals.authUser?.id,
-        'user.name': event.locals.authUser?.name
-      },
-      { sentryTraceId }
-    );
-
-    registrarTransacao({
+  const response = await executarComCorrelacao(
+    {
+      correlatorId,
+      sentryTraceId,
       metodo,
       rota,
-      status,
-      startTimestampSec: startEpochSec,
-      endTimestampSec: endEpochSec,
-      sentryTraceId
-    });
+      path: pathname,
+      clientAddress: clientAddr
+    },
+    async () => {
+      const res = await resolve(event);
 
-    if (
-      status === 429 ||
-      ((status === 401 || status === 403) && pathname.startsWith('/api/admin'))
-    ) {
-      registrarLog(
-        'warn',
-        `Evento de segurança HTTP ${status} em ${metodo} ${pathname}`,
-        {
-          categoria: 'seguranca',
-          'http.request.method': metodo,
-          'http.route': rota,
-          'url.path': pathname,
-          'http.response.status_code': status,
-          'client.address': clientAddr
-        },
-        { sentryTraceId }
-      );
+      if (event.locals.authUser) {
+        atualizarUsuarioCorrelacao(event.locals.authUser);
+      }
+
+      for (const [header, value] of Object.entries(SECURITY_HEADERS)) {
+        if (!res.headers.has(header)) {
+          res.headers.set(header, value);
+        }
+      }
+      res.headers.set('x-correlation-id', correlatorId);
+      res.headers.set('x-trace-id', correlatorId);
+
+      const status = res.status;
+      const duracaoMs = Math.round((performance.now() - startPerf) * 100) / 100;
+      const endEpochSec = startEpochSec + duracaoMs / 1000;
+
+      if (!deveIgnorarRotaAcesso(pathname)) {
+        const userAgent = mascararTexto(event.request.headers.get('user-agent') || '', 200);
+        const nivel = status >= 500 ? 'error' : status >= 400 ? 'warn' : 'info';
+
+        registrarLog(
+          nivel,
+          `${metodo} ${pathname} ${status} (${duracaoMs}ms)`,
+          {
+            categoria: 'acesso',
+            'http.request.method': metodo,
+            'http.route': rota,
+            'url.path': pathname,
+            'http.response.status_code': status,
+            duracao_ms: duracaoMs,
+            'client.address': clientAddr,
+            'user_agent.original': userAgent,
+            'user.id': event.locals.authUser?.id,
+            'user.name': event.locals.authUser?.name
+          },
+          { correlatorId, sentryTraceId }
+        );
+
+        registrarTransacao({
+          metodo,
+          rota,
+          status,
+          startTimestampSec: startEpochSec,
+          endTimestampSec: endEpochSec,
+          correlatorId,
+          sentryTraceId
+        });
+
+        if (
+          status === 429 ||
+          ((status === 401 || status === 403) && pathname.startsWith('/api/admin'))
+        ) {
+          registrarLog(
+            'warn',
+            `Evento de segurança HTTP ${status} em ${metodo} ${pathname}`,
+            {
+              categoria: 'seguranca',
+              'http.request.method': metodo,
+              'http.route': rota,
+              'url.path': pathname,
+              'http.response.status_code': status,
+              'client.address': clientAddr
+            },
+            { correlatorId, sentryTraceId }
+          );
+        }
+      }
+
+      return res;
     }
-  }
+  );
 
   return response;
 };
@@ -132,6 +159,7 @@ export const handleError: HandleServerError = ({ kind, error, event }) => {
     metodo: event.request.method,
     rota: event.route?.id || event.url.pathname,
     status,
+    correlatorId: event.locals.correlatorId || event.locals.traceId,
     sentryTraceId: event.locals.sentryTraceId,
     traceId: event.locals.traceId
   });

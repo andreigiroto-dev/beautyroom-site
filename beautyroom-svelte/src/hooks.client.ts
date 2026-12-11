@@ -13,9 +13,17 @@ function enviarErroNavegador(payload: {
   sentCount += 1;
 
   try {
+    const clientCorrelator =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `cli-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+
     void fetch('/api/erros', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'x-correlation-id': clientCorrelator
+      },
       keepalive: true,
       body: JSON.stringify({
         tipo: String(payload.tipo || 'Error').slice(0, 120),

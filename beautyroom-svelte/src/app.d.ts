@@ -4,6 +4,7 @@ declare global {
 	namespace App {
 		// interface Error {}
 		interface Locals {
+			correlatorId: string;
 			traceId: string;
 			sentryTraceId: string;
 			authUser?: {

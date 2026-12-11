@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { ObjectId } from 'mongodb';
@@ -7,6 +8,17 @@ import { readSecret } from './secrets';
 export type LogLevel = 'debug' | 'info' | 'warn' | 'error' | 'fatal';
 export type AttributePrimitive = string | number | boolean | null | undefined;
 export type LogAttributes = Record<string, AttributePrimitive>;
+
+export interface RequestCorrelationContext {
+  correlatorId: string;
+  sentryTraceId: string;
+  metodo?: string;
+  rota?: string;
+  path?: string;
+  clientAddress?: string;
+  userId?: string;
+  userName?: string;
+}
 
 export interface ParsedDsn {
   key: string;
@@ -22,6 +34,7 @@ export interface ErroContexto {
   metodo?: string;
   rota?: string;
   status?: number;
+  correlatorId?: string;
   traceId?: string;
   sentryTraceId?: string;
   tipo?: string;
@@ -34,6 +47,7 @@ export interface TransacaoContexto {
   status: number;
   startTimestampSec: number;
   endTimestampSec: number;
+  correlatorId?: string;
   traceId?: string;
   sentryTraceId?: string;
 }
@@ -49,7 +63,7 @@ export const MAX_ATTR_LEN = 1500;
 
 const MAX_BUFFER_ITEMS = 1000;
 const FLUSH_BATCH_SIZE = 100;
-const FLUSH_INTERVAL_MS = 5000;
+const DEFAULT_FLUSH_INTERVAL_MS = 1000; // Real-time: flush a cada 1s (configurável via GLITCHTIP_FLUSH_MS)
 const FETCH_TIMEOUT_MS = 3000;
 
 const SEVERITY_MAP: Record<LogLevel, number> = {
@@ -60,6 +74,8 @@ const SEVERITY_MAP: Record<LogLevel, number> = {
   fatal: 21
 };
 
+const REALTIME_CATEGORIES = new Set(['autenticacao', 'seguranca', 'auditoria', 'pagamento']);
+
 const SENSITIVE_KEY_RE =
   /(pass(word)?|senha|hash|secret|token|cookie|authorization|cvv|cardnumber|card_number|securitycode|security_code|totp|mp_access)/i;
 
@@ -69,8 +85,13 @@ interface LogQueueItem {
   level: LogLevel;
   severity_number: number;
   body: string;
-  attributes: Record<string, { value: string | number | boolean; type: 'string' | 'integer' | 'double' | 'boolean' }>;
+  attributes: Record<
+    string,
+    { value: string | number | boolean; type: 'string' | 'integer' | 'double' | 'boolean' }
+  >;
 }
+
+const correlationStorage = new AsyncLocalStorage<RequestCorrelationContext>();
 
 let logQueue: LogQueueItem[] = [];
 let flushTimer: ReturnType<typeof setInterval> | null = null;
@@ -85,6 +106,36 @@ function getEnv(name: string): string {
       name
     ]?.trim() || ''
   );
+}
+
+function getFlushIntervalMs(): number {
+  const raw = getEnv('GLITCHTIP_FLUSH_MS');
+  if (!raw) return DEFAULT_FLUSH_INTERVAL_MS;
+  const n = Number(raw);
+  if (!Number.isFinite(n)) return DEFAULT_FLUSH_INTERVAL_MS;
+  return Math.min(10_000, Math.max(250, Math.round(n)));
+}
+
+/**
+ * Executa a requisição dentro de um contexto AsyncLocalStorage para propagação automática
+ * do correlator_id e trace_id em todos os logs, console.warn/error, erros e transações.
+ */
+export function executarComCorrelacao<T>(
+  ctx: RequestCorrelationContext,
+  fn: () => T
+): T {
+  return correlationStorage.run(ctx, fn);
+}
+
+export function obterContextoCorrelacao(): RequestCorrelationContext | undefined {
+  return correlationStorage.getStore();
+}
+
+export function atualizarUsuarioCorrelacao(user: { id?: string; name?: string }): void {
+  const store = correlationStorage.getStore();
+  if (!store) return;
+  if (user.id) store.userId = user.id;
+  if (user.name) store.userName = user.name;
 }
 
 /**
@@ -205,7 +256,6 @@ export function deveIgnorarRotaAcesso(pathname: string): boolean {
   if (!pathname) return true;
   if (pathname.startsWith('/_app/')) return true;
   if (pathname === '/api/health' || pathname.startsWith('/api/health/')) return true;
-  // Ignora arquivos estáticos com extensão no último segmento (ex.: .css, .js, .png, .ico, .webp)
   const lastSegment = pathname.split('/').pop() || '';
   if (/\.[a-zA-Z0-9]{1,8}$/.test(lastSegment)) return true;
   return false;
@@ -222,8 +272,15 @@ export function mapearStatusTransacao(status: number): string {
 }
 
 function formatarAtributos(
-  atributos: LogAttributes = {}
-): Record<string, { value: string | number | boolean; type: 'string' | 'integer' | 'double' | 'boolean' }> {
+  atributos: LogAttributes = {},
+  correlatorId?: string
+): Record<
+  string,
+  { value: string | number | boolean; type: 'string' | 'integer' | 'double' | 'boolean' }
+> {
+  const active = correlationStorage.getStore();
+  const resolvedCorrelator = correlatorId || active?.correlatorId;
+
   const result: Record<
     string,
     { value: string | number | boolean; type: 'string' | 'integer' | 'double' | 'boolean' }
@@ -236,6 +293,25 @@ function formatarAtributos(
   const release = getReleaseName();
   if (release) {
     result['sentry.release'] = { value: mascararTexto(release, 120), type: 'string' };
+  }
+
+  if (resolvedCorrelator) {
+    result['correlator_id'] = { value: mascararTexto(resolvedCorrelator, 128), type: 'string' };
+  }
+  if (active?.rota && atributos['http.route'] === undefined) {
+    result['http.route'] = { value: mascararTexto(active.rota, 200), type: 'string' };
+  }
+  if (active?.metodo && atributos['http.request.method'] === undefined) {
+    result['http.request.method'] = { value: mascararTexto(active.metodo, 16), type: 'string' };
+  }
+  if (active?.clientAddress && atributos['client.address'] === undefined) {
+    result['client.address'] = { value: mascararTexto(active.clientAddress, 64), type: 'string' };
+  }
+  if (active?.userId && atributos['user.id'] === undefined) {
+    result['user.id'] = { value: mascararTexto(active.userId, 120), type: 'string' };
+  }
+  if (active?.userName && atributos['user.name'] === undefined) {
+    result['user.name'] = { value: mascararTexto(active.userName, 120), type: 'string' };
   }
 
   for (const [key, rawVal] of Object.entries(atributos)) {
@@ -289,11 +365,15 @@ function sendFireAndForget(
 }
 
 /**
- * 3. Reporta erros na aba Issues (POST /api/<id>/store/).
+ * 3. Reporta erros na aba Issues (POST /api/<id>/store/), correlacionado via correlator_id e trace_id.
  */
 export function reportarErro(erro: unknown, ctx: ErroContexto = {}): void {
   const dsn = obterDsnConfig();
   if (!dsn) return;
+
+  const active = correlationStorage.getStore();
+  const correlatorId = ctx.correlatorId || ctx.traceId || active?.correlatorId || crypto.randomUUID();
+  const traceIdHex = ctx.sentryTraceId || active?.sentryTraceId || derivarSentryTraceId(correlatorId);
 
   const errObj = erro instanceof Error ? erro : null;
   const errType = mascararTexto(
@@ -306,12 +386,6 @@ export function reportarErro(erro: unknown, ctx: ErroContexto = {}): void {
   );
   const stack = mascararTexto(ctx.stack ?? errObj?.stack ?? '', MAX_STACK_LEN);
 
-  const traceIdHex = ctx.sentryTraceId
-    ? ctx.sentryTraceId
-    : ctx.traceId
-      ? derivarSentryTraceId(ctx.traceId)
-      : derivarSentryTraceId(crypto.randomUUID());
-
   const release = getReleaseName();
   const payload: Record<string, unknown> = {
     event_id: crypto.randomUUID().replace(/-/g, ''),
@@ -320,7 +394,7 @@ export function reportarErro(erro: unknown, ctx: ErroContexto = {}): void {
     level: 'error',
     environment: getEnvironmentName(),
     server_name: SERVER_HOSTNAME,
-    transaction: mascararTexto(ctx.rota || 'unknown', 200),
+    transaction: mascararTexto(ctx.rota || active?.rota || 'unknown', 200),
     exception: {
       values: [
         {
@@ -331,10 +405,12 @@ export function reportarErro(erro: unknown, ctx: ErroContexto = {}): void {
     },
     tags: {
       origem: mascararTexto(ctx.origem || 'server', 40),
-      metodo: mascararTexto(ctx.metodo || 'UNKNOWN', 16),
-      status: String(ctx.status ?? 500)
+      metodo: mascararTexto(ctx.metodo || active?.metodo || 'UNKNOWN', 16),
+      status: String(ctx.status ?? 500),
+      correlator_id: mascararTexto(correlatorId, 128)
     },
     extra: {
+      correlator_id: mascararTexto(correlatorId, 128),
       stack
     },
     contexts: {
@@ -356,7 +432,7 @@ function garantirFlushTimer(): void {
   if (flushTimer) return;
   flushTimer = setInterval(() => {
     flushLogs();
-  }, FLUSH_INTERVAL_MS);
+  }, getFlushIntervalMs());
   if (typeof flushTimer.unref === 'function') {
     flushTimer.unref();
   }
@@ -398,13 +474,20 @@ export function flushLogs(): void {
 }
 
 /**
- * 4. Registra logs estruturados na aba Logs (com buffer 5s / 100 itens, teto 1000).
+ * 4. Registra logs estruturados na aba Logs com correlator_id visível no corpo ([cid=...])
+ * e flush real-time (1s ou imediato em eventos críticos / lote de 100).
  */
 export function registrarLog(
   nivel: LogLevel,
   corpo: string,
   atributos: LogAttributes = {},
-  opcoes: { traceId?: string; sentryTraceId?: string; quando?: Date | number } = {}
+  opcoes: {
+    correlatorId?: string;
+    traceId?: string;
+    sentryTraceId?: string;
+    quando?: Date | number;
+    flushImediato?: boolean;
+  } = {}
 ): void {
   const dsn = obterDsnConfig();
   if (!dsn) return;
@@ -413,6 +496,16 @@ export function registrarLog(
     return;
   }
 
+  const active = correlationStorage.getStore();
+  const correlatorId = opcoes.correlatorId || opcoes.traceId || active?.correlatorId || '';
+  const traceIdHex =
+    opcoes.sentryTraceId ||
+    (opcoes.correlatorId
+      ? derivarSentryTraceId(opcoes.correlatorId)
+      : opcoes.traceId
+        ? derivarSentryTraceId(opcoes.traceId)
+        : active?.sentryTraceId || derivarSentryTraceId(crypto.randomUUID()));
+
   const whenMs =
     opcoes.quando instanceof Date
       ? opcoes.quando.getTime()
@@ -420,22 +513,28 @@ export function registrarLog(
         ? opcoes.quando
         : Date.now();
 
-  const traceIdHex = opcoes.sentryTraceId
-    ? opcoes.sentryTraceId
-    : opcoes.traceId
-      ? derivarSentryTraceId(opcoes.traceId)
-      : derivarSentryTraceId(crypto.randomUUID());
+  const cat = typeof atributos.categoria === 'string' ? atributos.categoria : '';
+  const prefix = correlatorId ? `[cid=${correlatorId}] ` : '';
+  const catTag = cat ? `[${cat}] ` : '';
+  const maskedBody = mascararTexto(`${prefix}${catTag}${corpo}`, MAX_MSG_LEN);
 
   logQueue.push({
     timestamp: whenMs / 1000,
     trace_id: traceIdHex,
     level: nivel,
     severity_number: SEVERITY_MAP[nivel] ?? 9,
-    body: mascararTexto(corpo, MAX_MSG_LEN),
-    attributes: formatarAtributos(atributos)
+    body: maskedBody,
+    attributes: formatarAtributos(atributos, correlatorId || undefined)
   });
 
-  if (logQueue.length >= FLUSH_BATCH_SIZE) {
+  const isRealtimeCritical =
+    opcoes.flushImediato === true ||
+    nivel === 'warn' ||
+    nivel === 'error' ||
+    nivel === 'fatal' ||
+    REALTIME_CATEGORIES.has(cat);
+
+  if (logQueue.length >= FLUSH_BATCH_SIZE || isRealtimeCritical) {
     flushLogs();
   } else {
     garantirFlushTimer();
@@ -452,11 +551,9 @@ export function registrarTransacao(ctx: TransacaoContexto): void {
   const rate = getTracesSampleRate();
   if (rate <= 0 || (rate < 1 && Math.random() > rate)) return;
 
-  const traceIdHex = ctx.sentryTraceId
-    ? ctx.sentryTraceId
-    : ctx.traceId
-      ? derivarSentryTraceId(ctx.traceId)
-      : derivarSentryTraceId(crypto.randomUUID());
+  const active = correlationStorage.getStore();
+  const correlatorId = ctx.correlatorId || ctx.traceId || active?.correlatorId || crypto.randomUUID();
+  const traceIdHex = ctx.sentryTraceId || active?.sentryTraceId || derivarSentryTraceId(correlatorId);
 
   const release = getReleaseName();
   const txPayload: Record<string, unknown> = {
@@ -468,6 +565,9 @@ export function registrarTransacao(ctx: TransacaoContexto): void {
     timestamp: ctx.endTimestampSec,
     platform: 'node',
     environment: getEnvironmentName(),
+    tags: {
+      correlator_id: mascararTexto(correlatorId, 128)
+    },
     contexts: {
       trace: {
         trace_id: traceIdHex,
@@ -494,7 +594,8 @@ export function registrarTransacao(ctx: TransacaoContexto): void {
 }
 
 /**
- * Espelha console.error e console.warn para categoria=console mantendo a saída original.
+ * Espelha console.error e console.warn para categoria=console mantendo a saída original
+ * e herdando automaticamente o correlator_id via AsyncLocalStorage.
  */
 export function instalarEspelhoConsole(): void {
   if (consoleMirrorInstalled) return;
@@ -600,7 +701,7 @@ export function iniciarEspelhoAuditoriaMongo(): void {
             alvo: String(doc.userId),
             detalhes
           },
-          { quando: doc.createdAt }
+          { correlatorId: `ledger-${String(doc._id)}`, quando: doc.createdAt }
         );
       }
 
@@ -623,7 +724,6 @@ export function iniciarEspelhoAuditoriaMongo(): void {
   if (typeof mongoAuditTimer.unref === 'function') {
     mongoAuditTimer.unref();
   }
-  // Primeira sincronização leve após 5s para não atrasar o boot
   const initialTimer = setTimeout(() => {
     void executarCiclo();
   }, 5000);

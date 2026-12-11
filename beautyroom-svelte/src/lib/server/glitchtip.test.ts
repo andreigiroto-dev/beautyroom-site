@@ -3,6 +3,7 @@ import {
   _resetGlitchTipParaTestes,
   derivarSentryTraceId,
   deveIgnorarRotaAcesso,
+  executarComCorrelacao,
   flushLogs,
   mapearStatusTransacao,
   mascararTexto,
@@ -117,9 +118,12 @@ describe('GlitchTip Observabilidade', () => {
     expect(first.trace_id).toBe(expectedTraceHex);
     expect(first.level).toBe('info');
     expect(first.severity_number).toBe(9);
+    expect(first.body).toContain(`[cid=${traceId}]`);
+    expect(first.body).toContain('[acesso]');
     expect(first.body).toContain('[e-mail]');
     expect(first.body).toContain('[documento]');
     expect(first.body).not.toContain('cliente@teste.com');
+    expect(first.attributes.correlator_id).toEqual({ value: traceId, type: 'string' });
     expect(first.attributes.categoria).toEqual({ value: 'acesso', type: 'string' });
     expect(first.attributes.indice).toEqual({ value: 0, type: 'integer' });
     expect(first.attributes.duracao_ms).toEqual({ value: 1.25, type: 'double' });
@@ -203,5 +207,37 @@ describe('GlitchTip Observabilidade', () => {
     expect(mapearStatusTransacao(429)).toBe('resource_exhausted');
     expect(mapearStatusTransacao(400)).toBe('invalid_argument');
     expect(mapearStatusTransacao(500)).toBe('internal_error');
+  });
+
+  it('propaga correlator_id automaticamente via AsyncLocalStorage e faz flush imediato em eventos críticos', () => {
+    vi.stubEnv('GLITCHTIP_DSN', FAKE_DSN);
+
+    const cid = 'cid-fluxo-pagamento-999';
+    const traceHex = derivarSentryTraceId(cid);
+
+    executarComCorrelacao(
+      {
+        correlatorId: cid,
+        sentryTraceId: traceHex,
+        metodo: 'POST',
+        rota: '/api/process_payment',
+        clientAddress: '187.56.10.252'
+      },
+      () => {
+        // Categoria 'pagamento' dispara flush imediato (real-time) sem esperar timer
+        registrarLog('info', 'Pagamento iniciado', { categoria: 'pagamento', valor: 42 });
+      }
+    );
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    const [, init] = fetchMock.mock.calls[0];
+    const payload = JSON.parse(String(init.body).split('\n')[2]);
+    const item = payload.items[0];
+    expect(item.trace_id).toBe(traceHex);
+    expect(item.body).toContain(`[cid=${cid}]`);
+    expect(item.body).toContain('[pagamento]');
+    expect(item.attributes.correlator_id).toEqual({ value: cid, type: 'string' });
+    expect(item.attributes['http.route']).toEqual({ value: '/api/process_payment', type: 'string' });
+    expect(item.attributes['client.address']).toEqual({ value: '187.56.10.252', type: 'string' });
   });
 });
