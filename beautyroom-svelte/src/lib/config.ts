@@ -281,3 +281,17 @@ export const PIX_CONFIG = {
 };
 
 export const MP_PUBLIC_KEY = 'APP_USR-7ddbc7dd-f7c5-45db-8b30-c20110ff6662';
+
+const STUDIO_ADDRESS_QUERY =
+  'Rua Manoel Bandeira, 576 - Jardim Miranda, Mauá - SP, 09330-500';
+
+export const STUDIO_LOCATION = {
+  street: 'Rua Manoel Bandeira, 576',
+  neighborhood: 'Jardim Miranda',
+  cityState: 'Mauá · SP',
+  cep: '09330-500',
+  fullAddress: STUDIO_ADDRESS_QUERY,
+  googleMapsEmbedUrl: `https://maps.google.com/maps?q=${encodeURIComponent(STUDIO_ADDRESS_QUERY)}&t=&z=16&ie=UTF8&iwloc=&output=embed`,
+  googleMapsUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(STUDIO_ADDRESS_QUERY)}`,
+  uberUrl: `https://m.uber.com/ul/?action=setPickup&pickup=my_location&dropoff[formatted_address]=${encodeURIComponent(STUDIO_ADDRESS_QUERY)}&dropoff[nickname]=${encodeURIComponent('Beauty Room')}`
+};
