@@ -76,6 +76,28 @@ export interface ClientRecordDoc {
   updatedAt: Date;
 }
 
+export interface AppointmentDoc {
+  _id?: ObjectId;
+  userId?: ObjectId | null;
+  clientName: string;
+  clientPhone: string;
+  clientEmail: string;
+  date: string;
+  time: string;
+  startAt: Date;
+  durationMinutes: number;
+  serviceIds: string[];
+  serviceNames: string[];
+  priceTotal: number;
+  sinalValue: number;
+  balanceValue: number;
+  paymentMethod: 'pix' | 'card' | 'manual';
+  paymentStatus: 'confirmed' | 'pending_pix';
+  notes?: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
 export const DEFAULT_LOYALTY_SETTINGS: Omit<LoyaltySettingsDoc, '_id' | 'updatedAt'> = {
   pointsPerReward: 10,
   rewardTitle: '1 procedimento brinde especial',
@@ -153,6 +175,7 @@ async function ensureIndexes(db: Db): Promise<void> {
   const ledger = db.collection<PointLedgerDoc>('point_ledger');
   const records = db.collection<ClientRecordDoc>('client_records');
   const adminUsers = db.collection<AdminUserDoc>('admin_users');
+  const appointments = db.collection<AppointmentDoc>('appointments');
 
   await Promise.all([
     users.createIndex({ email: 1 }, { unique: true, name: 'uniq_user_email' }),
@@ -163,7 +186,14 @@ async function ensureIndexes(db: Db): Promise<void> {
     records.createIndex({ phone: 1 }, { unique: true, name: 'uniq_record_phone' }),
     records.createIndex({ birthMonth: 1 }, { name: 'idx_record_birth_month' }),
     records.createIndex({ services: 1 }, { name: 'idx_record_services' }),
-    adminUsers.createIndex({ username: 1 }, { unique: true, name: 'uniq_admin_username' })
+    adminUsers.createIndex({ username: 1 }, { unique: true, name: 'uniq_admin_username' }),
+    appointments.createIndex({ clientPhone: 1, startAt: -1 }, { name: 'idx_appt_phone_start' }),
+    appointments.createIndex({ userId: 1, startAt: -1 }, { name: 'idx_appt_user_start' }),
+    appointments.createIndex({ clientEmail: 1, startAt: -1 }, { name: 'idx_appt_email_start' }),
+    appointments.createIndex(
+      { clientPhone: 1, date: 1, time: 1 },
+      { unique: true, name: 'uniq_appt_phone_slot' }
+    )
   ]);
 
   const now = new Date();
@@ -199,6 +229,7 @@ export async function getCollections(): Promise<{
   settings: Collection<LoyaltySettingsDoc>;
   records: Collection<ClientRecordDoc>;
   adminUsers: Collection<AdminUserDoc>;
+  appointments: Collection<AppointmentDoc>;
 }> {
   const db = await getDb();
   return {
@@ -207,7 +238,8 @@ export async function getCollections(): Promise<{
     ledger: db.collection<PointLedgerDoc>('point_ledger'),
     settings: db.collection<LoyaltySettingsDoc>('loyalty_settings'),
     records: db.collection<ClientRecordDoc>('client_records'),
-    adminUsers: db.collection<AdminUserDoc>('admin_users')
+    adminUsers: db.collection<AdminUserDoc>('admin_users'),
+    appointments: db.collection<AppointmentDoc>('appointments')
   };
 }
 

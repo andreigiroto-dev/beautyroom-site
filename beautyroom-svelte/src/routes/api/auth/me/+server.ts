@@ -3,6 +3,7 @@ import { isValidCPF, sanitizeText } from '$lib/security';
 import {
   getAuthenticatedClient,
   hashPassword,
+  isPlaceholderEmail,
   serializeClient,
   verifyPassword
 } from '$lib/server/auth';
@@ -27,21 +28,60 @@ export const GET: RequestHandler = async ({ cookies, locals }) => {
 
     const user = await getAuthenticatedClient(cookies);
     if (!user) {
-      return json({ authenticated: false, user: null, ledger: [], settings: publicSettings });
+      return json({
+        authenticated: false,
+        user: null,
+        ledger: [],
+        upcomingAppointments: [],
+        pastAppointments: [],
+        settings: publicSettings
+      });
     }
     locals.authUser = { id: String(user._id), name: user.name };
 
-    const { ledger } = await getCollections();
-    const entries = await ledger
-      .find({ userId: user._id })
-      .sort({ createdAt: -1 })
-      .limit(50)
-      .toArray();
+    const { ledger, appointments } = await getCollections();
+    const apptOr: Record<string, unknown>[] = [{ userId: user._id }, { clientPhone: user.phone }];
+    if (user.email && !isPlaceholderEmail(user.email)) {
+      apptOr.push({ clientEmail: user.email });
+    }
+
+    const [entries, rawAppointments] = await Promise.all([
+      ledger.find({ userId: user._id }).sort({ createdAt: -1 }).limit(50).toArray(),
+      appointments.find({ $or: apptOr }).sort({ startAt: -1 }).limit(80).toArray()
+    ]);
+
+    const nowMs = Date.now();
+    const serializeAppt = (a: (typeof rawAppointments)[number]) => ({
+      id: String(a._id),
+      date: a.date,
+      time: a.time,
+      startAt: a.startAt.toISOString(),
+      durationMinutes: a.durationMinutes,
+      serviceNames: a.serviceNames || [],
+      priceTotal: a.priceTotal,
+      sinalValue: a.sinalValue,
+      balanceValue: a.balanceValue,
+      paymentMethod: a.paymentMethod,
+      paymentStatus: a.paymentStatus,
+      notes: a.notes || ''
+    });
+
+    const upcomingAppointments = rawAppointments
+      .filter((a) => a.startAt.getTime() >= nowMs)
+      .sort((a, b) => a.startAt.getTime() - b.startAt.getTime())
+      .map(serializeAppt);
+
+    const pastAppointments = rawAppointments
+      .filter((a) => a.startAt.getTime() < nowMs)
+      .sort((a, b) => b.startAt.getTime() - a.startAt.getTime())
+      .map(serializeAppt);
 
     return json({
       authenticated: true,
       user: serializeClient(user),
       settings: publicSettings,
+      upcomingAppointments,
+      pastAppointments,
       ledger: entries.map((item) => ({
         id: String(item._id),
         type: item.type,
@@ -59,6 +99,8 @@ export const GET: RequestHandler = async ({ cookies, locals }) => {
         authenticated: false,
         user: null,
         ledger: [],
+        upcomingAppointments: [],
+        pastAppointments: [],
         settings: DEFAULT_LOYALTY_SETTINGS,
         dbUnavailable: true
       });
@@ -67,6 +109,8 @@ export const GET: RequestHandler = async ({ cookies, locals }) => {
       authenticated: false,
       user: null,
       ledger: [],
+      upcomingAppointments: [],
+      pastAppointments: [],
       settings: DEFAULT_LOYALTY_SETTINGS
     });
   }

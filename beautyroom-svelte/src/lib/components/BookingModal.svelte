@@ -630,6 +630,7 @@
     };
 
     const chosenTime = selectedTime;
+    const isCardConfirmed = Boolean(cardApprovedId);
     fetch(GOOGLE_CALENDAR_WEBHOOK_URL, {
       method: "POST",
       mode: "no-cors",
@@ -641,6 +642,23 @@
         saveBookedSlot(isoDate, chosenTime);
       })
       .catch(() => {});
+
+    // Salva também no banco para exibição na área da cliente (/conta) — fire-and-forget
+    fetch("/api/appointments", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        date: isoDate,
+        time: chosenTime,
+        serviceIds: selectedServiceIds,
+        clientName: sanitizeText(clientName, 80),
+        clientPhone,
+        clientEmail,
+        notes: sanitizeText(clientNotes, 200),
+        paymentMethod: isCardConfirmed ? "card" : "pix",
+        paymentStatus: isCardConfirmed ? "confirmed" : "pending_pix",
+      }),
+    }).catch(() => {});
   }
 
   async function processCard() {

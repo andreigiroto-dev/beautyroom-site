@@ -25,6 +25,21 @@
     createdAt: string;
   }
 
+  interface ClientAppointment {
+    id: string;
+    date: string;
+    time: string;
+    startAt: string;
+    durationMinutes: number;
+    serviceNames: string[];
+    priceTotal: number;
+    sinalValue: number;
+    balanceValue: number;
+    paymentMethod: 'pix' | 'card' | 'manual';
+    paymentStatus: 'confirmed' | 'pending_pix';
+    notes: string;
+  }
+
   interface LoyaltySettings {
     pointsPerReward: number;
     rewardTitle: string;
@@ -36,6 +51,8 @@
   let dbUnavailable = $state(false);
   let user = $state<ClientUser | null>(null);
   let ledger = $state<LedgerEntry[]>([]);
+  let upcomingAppointments = $state<ClientAppointment[]>([]);
+  let pastAppointments = $state<ClientAppointment[]>([]);
   let settings = $state<LoyaltySettings>({
     pointsPerReward: 10,
     rewardTitle: '1 procedimento brinde especial',
@@ -114,6 +131,33 @@
     }
   }
 
+  function formatAppointmentDateBR(dateStr: string): string {
+    if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return dateStr;
+    try {
+      const [y, m, d] = dateStr.split('-').map(Number);
+      const dt = new Date(y, m - 1, d);
+      const weekday = new Intl.DateTimeFormat('pt-BR', { weekday: 'short' })
+        .format(dt)
+        .replace('.', '');
+      return `${weekday.charAt(0).toUpperCase() + weekday.slice(1)}, ${String(d).padStart(2, '0')}/${String(m).padStart(2, '0')}/${y}`;
+    } catch {
+      return dateStr;
+    }
+  }
+
+  function formatDurationLabel(mins: number): string {
+    if (!mins || mins <= 0) return '';
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    if (h > 0 && m > 0) return `${h}h${m}m`;
+    if (h > 0) return `${h}h`;
+    return `${m}min`;
+  }
+
+  function formatCurrencyBR(val: number): string {
+    return Number(val || 0).toFixed(2).replace('.', ',');
+  }
+
   async function loadAccount() {
     loading = true;
     try {
@@ -124,11 +168,15 @@
       if (data.authenticated && data.user) {
         user = data.user;
         ledger = data.ledger || [];
+        upcomingAppointments = data.upcomingAppointments || [];
+        pastAppointments = data.pastAppointments || [];
         editName = data.user.name || '';
         editCpf = data.user.cpf ? formatCpfMask(data.user.cpf) : '';
       } else {
         user = null;
         ledger = [];
+        upcomingAppointments = [];
+        pastAppointments = [];
       }
     } catch {
       feedback = { type: 'error', text: 'Não foi possível carregar sua conta agora.' };
@@ -598,6 +646,110 @@
             </div>
           </div>
         </div>
+
+        <!-- MEUS AGENDAMENTOS (SOMENTE VISUALIZAÇÃO: FUTUROS + HISTÓRICO) -->
+        <section class="appointments-grid" aria-label="Meus agendamentos">
+          <!-- Coluna 1: Agendamentos Futuros -->
+          <div class="appt-panel upcoming-panel">
+            <div class="appt-panel-head">
+              <div>
+                <span class="appt-kicker">PRÓXIMOS HORÁRIOS</span>
+                <h3>📅 Agendamentos Futuros</h3>
+              </div>
+              <span class="appt-count-pill gold">{upcomingAppointments.length}</span>
+            </div>
+
+            {#if upcomingAppointments.length === 0}
+              <div class="appt-empty">
+                <p>Você não possui agendamentos futuros no momento.</p>
+                <span>Para remarcar ou tirar dúvidas, fale conosco pelo WhatsApp.</span>
+              </div>
+            {:else}
+              <div class="appt-list">
+                {#each upcomingAppointments as appt (appt.id)}
+                  <article class="appt-card upcoming">
+                    <div class="appt-card-top">
+                      <div class="appt-datetime">
+                        <strong>{formatAppointmentDateBR(appt.date)}</strong>
+                        <span>
+                          ⏰ {appt.time}{#if appt.durationMinutes} · {formatDurationLabel(appt.durationMinutes)}{/if}
+                        </span>
+                      </div>
+                      <span class="appt-status {appt.paymentStatus === 'confirmed' ? 'confirmed' : 'pending'}">
+                        {appt.paymentStatus === 'confirmed' ? '✓ Confirmado' : 'Sinal via PIX'}
+                      </span>
+                    </div>
+
+                    {#if appt.serviceNames.length > 0}
+                      <div class="appt-services">
+                        {#each appt.serviceNames as sName}
+                          <span class="appt-srv-tag">{sName}</span>
+                        {/each}
+                      </div>
+                    {/if}
+
+                    <div class="appt-financial">
+                      <span>Total: <strong>R$ {formatCurrencyBR(appt.priceTotal)}</strong></span>
+                      <span>Sinal (30%): R$ {formatCurrencyBR(appt.sinalValue)}</span>
+                      <span>No dia: R$ {formatCurrencyBR(appt.balanceValue)}</span>
+                    </div>
+
+                    {#if appt.notes}
+                      <p class="appt-notes">Obs.: {appt.notes}</p>
+                    {/if}
+                  </article>
+                {/each}
+              </div>
+            {/if}
+          </div>
+
+          <!-- Coluna 2: Histórico de Agendamentos -->
+          <div class="appt-panel past-panel">
+            <div class="appt-panel-head">
+              <div>
+                <span class="appt-kicker">ATENDIMENTOS ANTERIORES</span>
+                <h3>🕘 Histórico de Agendamentos</h3>
+              </div>
+              <span class="appt-count-pill">{pastAppointments.length}</span>
+            </div>
+
+            {#if pastAppointments.length === 0}
+              <div class="appt-empty">
+                <p>Seu histórico de agendamentos pelo site aparecerá aqui.</p>
+                <span>Todos os horários realizados ficam registrados para sua consulta.</span>
+              </div>
+            {:else}
+              <div class="appt-list">
+                {#each pastAppointments as appt (appt.id)}
+                  <article class="appt-card past">
+                    <div class="appt-card-top">
+                      <div class="appt-datetime">
+                        <strong>{formatAppointmentDateBR(appt.date)}</strong>
+                        <span>
+                          ⏰ {appt.time}{#if appt.durationMinutes} · {formatDurationLabel(appt.durationMinutes)}{/if}
+                        </span>
+                      </div>
+                      <span class="appt-status done">Realizado</span>
+                    </div>
+
+                    {#if appt.serviceNames.length > 0}
+                      <div class="appt-services">
+                        {#each appt.serviceNames as sName}
+                          <span class="appt-srv-tag">{sName}</span>
+                        {/each}
+                      </div>
+                    {/if}
+
+                    <div class="appt-financial">
+                      <span>Total: <strong>R$ {formatCurrencyBR(appt.priceTotal)}</strong></span>
+                      <span>{appt.paymentMethod === 'card' ? 'Cartão' : 'PIX'}</span>
+                    </div>
+                  </article>
+                {/each}
+              </div>
+            {/if}
+          </div>
+        </section>
 
         <!-- HISTÓRICO DE PONTOS -->
         <div class="history-section">
@@ -1228,8 +1380,175 @@
     color: var(--muted);
   }
 
+  /* Grid de Agendamentos (Somente Visualização) */
+  .appointments-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 18px;
+    margin-bottom: 28px;
+    align-items: start;
+  }
+  .appt-panel {
+    background: var(--ivory);
+    border: 1px solid var(--line);
+    border-radius: 20px;
+    padding: clamp(18px, 2.5vw, 24px);
+    display: grid;
+    gap: 14px;
+  }
+  .upcoming-panel {
+    border-color: rgba(189, 150, 94, 0.45);
+    box-shadow: 0 10px 26px rgba(62, 42, 32, 0.06);
+  }
+  .appt-panel-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+  }
+  .appt-kicker {
+    display: block;
+    font-size: 9px;
+    letter-spacing: 2px;
+    font-weight: 700;
+    color: var(--brown);
+    margin-bottom: 4px;
+  }
+  .appt-panel-head h3 {
+    margin: 0;
+    font: 600 18px 'Playfair Display', serif;
+    color: var(--espresso);
+  }
+  .appt-count-pill {
+    min-width: 28px;
+    height: 28px;
+    padding: 0 9px;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+    background: rgba(62, 42, 32, 0.08);
+    color: var(--espresso);
+  }
+  .appt-count-pill.gold {
+    background: rgba(189, 150, 94, 0.22);
+    color: var(--espresso);
+    border: 1px solid rgba(189, 150, 94, 0.45);
+  }
+  .appt-empty {
+    text-align: center;
+    padding: 22px 12px;
+    border-radius: 14px;
+    background: rgba(248, 243, 236, 0.75);
+    border: 1px dashed rgba(62, 42, 32, 0.16);
+    color: var(--muted);
+  }
+  .appt-empty p {
+    margin: 0 0 4px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--espresso);
+  }
+  .appt-empty span {
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .appt-list {
+    display: grid;
+    gap: 10px;
+  }
+  .appt-card {
+    background: #fff;
+    border: 1px solid rgba(62, 42, 32, 0.1);
+    border-radius: 14px;
+    padding: 14px;
+    display: grid;
+    gap: 10px;
+  }
+  .appt-card.upcoming {
+    border-left: 3px solid var(--gold);
+  }
+  .appt-card.past {
+    opacity: 0.92;
+  }
+  .appt-card-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+  .appt-datetime {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .appt-datetime strong {
+    font-size: 14px;
+    color: var(--espresso);
+  }
+  .appt-datetime span {
+    font-size: 12px;
+    color: var(--brown);
+    font-weight: 500;
+  }
+  .appt-status {
+    font-size: 10.5px;
+    font-weight: 700;
+    padding: 4px 9px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .appt-status.confirmed {
+    background: #e9f6ee;
+    color: #1d6b38;
+  }
+  .appt-status.pending {
+    background: #f8efe2;
+    color: #8c5a20;
+  }
+  .appt-status.done {
+    background: rgba(62, 42, 32, 0.08);
+    color: var(--muted);
+  }
+  .appt-services {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .appt-srv-tag {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--cream);
+    border: 1px solid rgba(189, 150, 94, 0.3);
+    color: var(--espresso);
+  }
+  .appt-financial {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    font-size: 11.5px;
+    color: var(--muted);
+    padding-top: 8px;
+    border-top: 1px solid rgba(62, 42, 32, 0.07);
+  }
+  .appt-financial strong {
+    color: var(--espresso);
+  }
+  .appt-notes {
+    margin: 0;
+    font-size: 11.5px;
+    color: var(--muted);
+    font-style: italic;
+  }
+
   @media (max-width: 820px) {
-    .auth-grid {
+    .auth-grid,
+    .appointments-grid {
       grid-template-columns: 1fr;
     }
     .field-row {
