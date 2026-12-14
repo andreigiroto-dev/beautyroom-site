@@ -159,6 +159,20 @@
   let recordSaving = $state(false);
   let recordDeletingId = $state<string | null>(null);
 
+  // Troca de senha da cliente (tanto em Editar Cadastro quanto no modal do Clube Fidelidade)
+  let recNewPass = $state('');
+  let recConfirmPass = $state('');
+  let recPassShow = $state(false);
+  let recPassSaving = $state(false);
+  let recPassFeedback = $state<{ type: 'error' | 'success'; text: string } | null>(null);
+
+  let pwdModalClient = $state<AdminClient | null>(null);
+  let pwdModalNew = $state('');
+  let pwdModalConfirm = $state('');
+  let pwdModalShow = $state(false);
+  let pwdModalSaving = $state(false);
+  let pwdModalFeedback = $state<{ type: 'error' | 'success'; text: string } | null>(null);
+
   // =========================================================================
   // ESTADO: CLUBE DE FIDELIDADE (PONTOS & RESGATES)
   // =========================================================================
@@ -605,10 +619,104 @@
     formBirthDate = rec.birthDate || '';
     formServices = [...rec.services];
     formNotes = rec.notes || '';
+    recNewPass = '';
+    recConfirmPass = '';
+    recPassShow = false;
+    recPassFeedback = null;
     showRecordForm = true;
     feedback = null;
     if (typeof window !== 'undefined') {
       window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }
+
+  function gerarSenhaTemporaria(): string {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789';
+    let out = 'BR-';
+    for (let i = 0; i < 8; i++) {
+      out += chars[Math.floor(Math.random() * chars.length)];
+    }
+    return out;
+  }
+
+  async function handleResetRecordClientPassword() {
+    recPassFeedback = null;
+    if (recNewPass.length < 8) {
+      recPassFeedback = { type: 'error', text: 'A nova senha deve ter no mínimo 8 caracteres.' };
+      return;
+    }
+    if (recNewPass !== recConfirmPass) {
+      recPassFeedback = { type: 'error', text: 'As senhas digitadas não conferem.' };
+      return;
+    }
+    recPassSaving = true;
+    try {
+      const res = await fetch('/api/admin/client-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          phone: formPhone,
+          newPassword: recNewPass
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        recPassFeedback = { type: 'error', text: data.error || 'Erro ao atualizar senha.' };
+        return;
+      }
+      recNewPass = '';
+      recConfirmPass = '';
+      recPassFeedback = { type: 'success', text: data.message };
+    } catch {
+      recPassFeedback = { type: 'error', text: 'Erro de conexão ao atualizar senha.' };
+    } finally {
+      recPassSaving = false;
+    }
+  }
+
+  function openClientPwdModal(client: AdminClient) {
+    pwdModalClient = client;
+    pwdModalNew = '';
+    pwdModalConfirm = '';
+    pwdModalShow = false;
+    pwdModalFeedback = null;
+  }
+
+  async function handleModalClientPassword(e: SubmitEvent) {
+    e.preventDefault();
+    if (!pwdModalClient) return;
+    pwdModalFeedback = null;
+    if (pwdModalNew.length < 8) {
+      pwdModalFeedback = { type: 'error', text: 'A nova senha deve ter no mínimo 8 caracteres.' };
+      return;
+    }
+    if (pwdModalNew !== pwdModalConfirm) {
+      pwdModalFeedback = { type: 'error', text: 'As senhas digitadas não conferem.' };
+      return;
+    }
+    pwdModalSaving = true;
+    try {
+      const res = await fetch('/api/admin/client-password', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          userId: pwdModalClient.id,
+          newPassword: pwdModalNew
+        })
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        pwdModalFeedback = { type: 'error', text: data.error || 'Erro ao atualizar senha.' };
+        return;
+      }
+      pwdModalNew = '';
+      pwdModalConfirm = '';
+      pwdModalFeedback = { type: 'success', text: data.message };
+      await fetchClients();
+    } catch {
+      pwdModalFeedback = { type: 'error', text: 'Erro de conexão ao atualizar senha.' };
+    } finally {
+      pwdModalSaving = false;
     }
   }
 
@@ -1392,6 +1500,76 @@
                       : 'Salvar Cadastro da Cliente'}
                 </button>
               </div>
+
+              {#if editingRecordId}
+                <div class="client-pwd-box">
+                  <div class="pwd-box-head">
+                    <div>
+                      <strong>🔑 Trocar senha de acesso da cliente (`/conta`)</strong>
+                      <span>Redefine a senha da conta vinculada ao WhatsApp {formPhone} e encerra sessões antigas.</span>
+                    </div>
+                    <div class="pwd-box-tools">
+                      <button
+                        type="button"
+                        class="btn-ghost-sm"
+                        onclick={() => {
+                          const tmp = gerarSenhaTemporaria();
+                          recNewPass = tmp;
+                          recConfirmPass = tmp;
+                          recPassShow = true;
+                          recPassFeedback = null;
+                        }}
+                      >
+                        Gerar senha
+                      </button>
+                      <button
+                        type="button"
+                        class="btn-ghost-sm"
+                        onclick={() => (recPassShow = !recPassShow)}
+                      >
+                        {recPassShow ? 'Ocultar' : 'Mostrar'}
+                      </button>
+                    </div>
+                  </div>
+
+                  {#if recPassFeedback}
+                    <div class="alert {recPassFeedback.type === 'error' ? 'alert-error' : 'alert-success'}" style="margin-bottom: 0;">
+                      {recPassFeedback.text}
+                    </div>
+                  {/if}
+
+                  <div class="pwd-fields-row">
+                    <div class="field">
+                      <label for="rec-new-pass">Nova senha (mín. 8 caracteres)</label>
+                      <input
+                        id="rec-new-pass"
+                        type={recPassShow ? 'text' : 'password'}
+                        bind:value={recNewPass}
+                        placeholder="Digite ou gere uma nova senha"
+                        autocomplete="new-password"
+                      />
+                    </div>
+                    <div class="field">
+                      <label for="rec-confirm-pass">Confirmar nova senha</label>
+                      <input
+                        id="rec-confirm-pass"
+                        type={recPassShow ? 'text' : 'password'}
+                        bind:value={recConfirmPass}
+                        placeholder="Repita a nova senha"
+                        autocomplete="new-password"
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      class="btn-award"
+                      disabled={recPassSaving || !recNewPass}
+                      onclick={handleResetRecordClientPassword}
+                    >
+                      {recPassSaving ? 'Salvando...' : 'Atualizar Senha'}
+                    </button>
+                  </div>
+                </div>
+              {/if}
             </form>
           {/if}
 
@@ -1814,6 +1992,15 @@
                         <button
                           type="button"
                           class="btn-ghost"
+                          onclick={() => openClientPwdModal(client)}
+                          title="Trocar senha de acesso da cliente em /conta"
+                        >
+                          🔑 Senha
+                        </button>
+
+                        <button
+                          type="button"
+                          class="btn-ghost"
                           onclick={() =>
                             (expandedHistoryId = expandedHistoryId === client.id ? null : client.id)}
                         >
@@ -1966,6 +2153,87 @@
             </button>
             <button type="submit" class="btn-award" disabled={actionBusyId !== null}>
               Confirmar +{awardDelta} Ponto{awardDelta === 1 ? '' : 's'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  {/if}
+
+  {#if pwdModalClient}
+    <div
+      class="modal-backdrop"
+      role="presentation"
+      onclick={(e) => {
+        if (e.target === e.currentTarget) pwdModalClient = null;
+      }}
+    >
+      <div class="modal-card" role="dialog" aria-modal="true" aria-label="Trocar senha da cliente">
+        <h3>🔑 Trocar senha de {pwdModalClient.name}</h3>
+        <p class="modal-sub">
+          WhatsApp: <strong>{pwdModalClient.phoneFormatted}</strong> — define a nova senha de acesso em <code>/conta</code> e encerra sessões antigas.
+        </p>
+
+        {#if pwdModalFeedback}
+          <div class="alert {pwdModalFeedback.type === 'error' ? 'alert-error' : 'alert-success'}">
+            {pwdModalFeedback.text}
+          </div>
+        {/if}
+
+        <form onsubmit={handleModalClientPassword} class="modal-form">
+          <div class="pwd-box-tools">
+            <button
+              type="button"
+              class="btn-ghost-sm"
+              onclick={() => {
+                const tmp = gerarSenhaTemporaria();
+                pwdModalNew = tmp;
+                pwdModalConfirm = tmp;
+                pwdModalShow = true;
+                pwdModalFeedback = null;
+              }}
+            >
+              Gerar senha forte
+            </button>
+            <button
+              type="button"
+              class="btn-ghost-sm"
+              onclick={() => (pwdModalShow = !pwdModalShow)}
+            >
+              {pwdModalShow ? 'Ocultar' : 'Mostrar'}
+            </button>
+          </div>
+
+          <div class="field">
+            <label for="modal-cli-pass">Nova senha (mín. 8 caracteres)</label>
+            <input
+              id="modal-cli-pass"
+              type={pwdModalShow ? 'text' : 'password'}
+              bind:value={pwdModalNew}
+              minlength={8}
+              autocomplete="new-password"
+              required
+            />
+          </div>
+
+          <div class="field">
+            <label for="modal-cli-pass2">Confirmar nova senha</label>
+            <input
+              id="modal-cli-pass2"
+              type={pwdModalShow ? 'text' : 'password'}
+              bind:value={pwdModalConfirm}
+              minlength={8}
+              autocomplete="new-password"
+              required
+            />
+          </div>
+
+          <div class="modal-actions">
+            <button type="button" class="btn-ghost" onclick={() => (pwdModalClient = null)}>
+              Fechar
+            </button>
+            <button type="submit" class="btn-award" disabled={pwdModalSaving}>
+              {pwdModalSaving ? 'Salvando...' : 'Atualizar Senha'}
             </button>
           </div>
         </form>
@@ -3104,11 +3372,48 @@
     font-weight: 700;
   }
 
+  /* Troca de senha da cliente dentro de Editar Cadastro */
+  .client-pwd-box {
+    margin-top: 8px;
+    padding-top: 18px;
+    border-top: 1px dashed rgba(189, 150, 94, 0.45);
+    display: grid;
+    gap: 12px;
+  }
+  .pwd-box-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+  .pwd-box-head strong {
+    display: block;
+    font-size: 14px;
+    color: var(--espresso);
+    margin-bottom: 2px;
+  }
+  .pwd-box-head span {
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .pwd-box-tools {
+    display: flex;
+    gap: 8px;
+  }
+  .pwd-fields-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr auto;
+    gap: 10px;
+    align-items: end;
+  }
+
   @media (max-width: 820px) {
     .module-switcher,
     .form-grid-3,
     .services-cat-grid,
-    .quick-fields-row {
+    .quick-fields-row,
+    .pwd-fields-row {
       grid-template-columns: 1fr;
     }
     .kpi-grid {
