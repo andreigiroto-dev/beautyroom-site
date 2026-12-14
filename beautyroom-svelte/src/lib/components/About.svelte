@@ -236,4 +236,28 @@
       min-height: 240px;
     }
   }
+
+  @media (max-width: 640px) {
+    .loc-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      width: 100%;
+    }
+    .loc-btn {
+      width: 100%;
+      padding: 12px 10px;
+      text-align: center;
+      white-space: nowrap;
+    }
+    .loc-btn-copy {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (max-width: 360px) {
+    .loc-actions {
+      grid-template-columns: 1fr;
+    }
+  }
 </style>
