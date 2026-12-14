@@ -1,10 +1,10 @@
 <script lang="ts">
-  import { STUDIO_LOCATION } from '$lib/config';
+  import { STUDIO_LOCATION } from "$lib/config";
 
   let copied = $state(false);
 
   async function copyAddress() {
-    if (typeof navigator === 'undefined' || !navigator.clipboard) return;
+    if (typeof navigator === "undefined" || !navigator.clipboard) return;
     try {
       await navigator.clipboard.writeText(STUDIO_LOCATION.fullAddress);
       copied = true;
@@ -20,25 +20,34 @@
     <span></span> O ESPAÇO
   </div>
   <div class="intro-content">
-    <h2>Um refúgio criado para cuidar da sua <em>autoestima</em> com carinho.</h2>
+    <h2>
+      Um refúgio criado para cuidar da sua <em>autoestima</em> com carinho.
+    </h2>
     <div class="intro-description">
       <p>
-        No Beauty Room, cada detalhe foi pensado para proporcionar uma experiência de calma,
-        conforto e beleza. O atendimento é privativo, com hora marcada e foco total no que
-        combina harmoniosamente com a sua identidade.
+        No Beauty Room, cada detalhe foi pensado para proporcionar uma
+        experiência de calma, conforto e beleza. O atendimento é privativo, com
+        hora marcada e foco total no que combina harmoniosamente com a sua
+        identidade.
       </p>
-      <a href="#servicos" class="text-link">Conheça os procedimentos <span>↓</span></a>
+      <a href="#servicos" class="text-link">
+        Conheça os procedimentos <span>↓</span>
+      </a>
     </div>
   </div>
 
   <!-- Localização do Estúdio + Google Maps & Uber -->
   <div class="location-card">
     <div class="location-info">
-      <span class="loc-kicker">📍 ONDE ESTAMOS</span>
-      <h3>Venha nos visitar em <em>Mauá</em></h3>
+      <h3 class="loc-heading">
+        <span class="loc-pin" aria-hidden="true">📍</span>
+        <span>Onde <em>Estamos</em></span>
+      </h3>
       <address class="loc-address">
         <strong>{STUDIO_LOCATION.street}</strong>
-        <span>{STUDIO_LOCATION.neighborhood} · {STUDIO_LOCATION.cityState}</span>
+        <span>
+          {STUDIO_LOCATION.neighborhood} · {STUDIO_LOCATION.cityState}
+        </span>
         <span class="loc-cep">CEP {STUDIO_LOCATION.cep}</span>
       </address>
 
@@ -49,7 +58,15 @@
           rel="noopener noreferrer"
           class="loc-btn loc-btn-maps"
         >
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <svg
+            viewBox="0 0 24 24"
+            width="15"
+            height="15"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
             <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
             <circle cx="12" cy="10" r="3" />
           </svg>
@@ -62,7 +79,15 @@
           rel="noopener noreferrer"
           class="loc-btn loc-btn-uber"
         >
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <svg
+            viewBox="0 0 24 24"
+            width="15"
+            height="15"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
             <path d="M5 17h14v-5l-2-5H7l-2 5v5z" />
             <circle cx="7.5" cy="17.5" r="1.5" />
             <circle cx="16.5" cy="17.5" r="1.5" />
@@ -70,8 +95,12 @@
           Ir de Uber
         </a>
 
-        <button type="button" class="loc-btn loc-btn-copy" onclick={copyAddress}>
-          {copied ? '✓ Endereço copiado' : 'Copiar endereço'}
+        <button
+          type="button"
+          class="loc-btn loc-btn-copy"
+          onclick={copyAddress}
+        >
+          {copied ? "✓ Endereço copiado" : "Copiar endereço"}
         </button>
       </div>
     </div>
@@ -89,10 +118,30 @@
 </section>
 
 <style>
-  .intro { background: var(--ivory); }
-  .intro-content { display: grid; grid-template-columns: 1.2fr .8fr; gap: 9%; align-items: end; margin-top: 25px; }
-  .intro h2 { font: 500 clamp(32px,3.8vw,52px)/1.15 "Playfair Display",serif; letter-spacing: -1px; color: var(--espresso); margin: 0; }
-  .intro-description p { color: var(--muted); font-size: 12.5px; line-height: 2; margin-bottom: 22px; }
+  .intro {
+    background: var(--ivory);
+  }
+  .intro-content {
+    display: grid;
+    grid-template-columns: 1.2fr 0.8fr;
+    gap: 9%;
+    align-items: end;
+    margin-top: 25px;
+  }
+  .intro h2 {
+    font:
+      500 clamp(32px, 3.8vw, 52px) / 1.15 "Playfair Display",
+      serif;
+    letter-spacing: -1px;
+    color: var(--espresso);
+    margin: 0;
+  }
+  .intro-description p {
+    color: var(--muted);
+    font-size: 12.5px;
+    line-height: 2;
+    margin-bottom: 22px;
+  }
 
   .location-card {
     margin-top: 56px;
@@ -114,22 +163,23 @@
     gap: 12px;
   }
 
-  .loc-kicker {
-    font-size: 9.5px;
-    letter-spacing: 2.4px;
-    font-weight: 700;
-    color: var(--brown);
-    text-transform: uppercase;
-  }
-
-  .location-info h3 {
-    font: 500 clamp(22px, 2.4vw, 30px)/1.2 "Playfair Display", serif;
+  .loc-heading {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font:
+      500 clamp(24px, 2.6vw, 32px) / 1.15 "Playfair Display",
+      serif;
     color: var(--espresso);
-    margin: 0;
+    margin: 0 0 4px;
   }
-  .location-info h3 em {
+  .loc-heading em {
     color: var(--brown);
     font-weight: 400;
+  }
+  .loc-pin {
+    font-size: clamp(22px, 2.4vw, 28px);
+    line-height: 1;
   }
 
   .loc-address {
