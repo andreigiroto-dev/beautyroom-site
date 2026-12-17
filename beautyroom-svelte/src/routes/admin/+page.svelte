@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { Eye, EyeOff } from 'lucide-svelte';
   import { CATEGORIES, SERVICES } from '$lib/config';
   import { createSessionTimeout, type SessionTimeoutController } from '$lib/sessionTimer';
 
@@ -105,6 +106,7 @@
   let loginStep = $state<'credentials' | 'totp'>('credentials');
   let loginUsername = $state('');
   let adminPassword = $state('');
+  let showAdminPassword = $state(false);
   let loginTotpCode = $state('');
   let loginPendingName = $state('');
   let loginNeedsSetup = $state(false);
@@ -113,11 +115,14 @@
   // Primeiro acesso (definir senha + escanear QR Code local do Google Authenticator)
   let setupUsername = $state('');
   let setupActivationKey = $state('');
+  let showSetupKey = $state(false);
   let setupQrDataUrl = $state('');
   let setupManualKey = $state('');
   let setupDisplayName = $state('');
   let setupPassword = $state('');
   let setupConfirmPassword = $state('');
+  let showSetupPassword = $state(false);
+  let showSetupConfirm = $state(false);
   let setupTotpCode = $state('');
   let setupCopied = $state(false);
   let setupSubmitting = $state(false);
@@ -325,6 +330,7 @@
       }
       if (data.requiresTotp) {
         adminPassword = '';
+        showAdminPassword = false;
         loginPendingName = data.displayName || data.username;
         loginTotpCode = '';
         loginStep = 'totp';
@@ -569,6 +575,10 @@
     currentAdmin = null;
     activeModule = null;
     loginStep = 'credentials';
+    showAdminPassword = false;
+    showSetupKey = false;
+    showSetupPassword = false;
+    showSetupConfirm = false;
     showSecurityModal = false;
     showRecordForm = false;
     awardingClient = null;
@@ -1200,14 +1210,29 @@
 
               <div class="field">
                 <label for="admin-pass">Senha pessoal</label>
-                <input
-                  id="admin-pass"
-                  type="password"
-                  bind:value={adminPassword}
-                  placeholder="Digite sua senha"
-                  autocomplete="current-password"
-                  required
-                />
+                <div class="password-input-wrap">
+                  <input
+                    id="admin-pass"
+                    type={showAdminPassword ? 'text' : 'password'}
+                    bind:value={adminPassword}
+                    placeholder="Digite sua senha"
+                    autocomplete="current-password"
+                    required
+                  />
+                  <button
+                    type="button"
+                    class="password-toggle-btn"
+                    onclick={() => (showAdminPassword = !showAdminPassword)}
+                    aria-label={showAdminPassword ? 'Ocultar senha' : 'Visualizar senha'}
+                    aria-pressed={showAdminPassword}
+                  >
+                    {#if showAdminPassword}
+                      <EyeOff size={18} />
+                    {:else}
+                      <Eye size={18} />
+                    {/if}
+                  </button>
+                </div>
               </div>
 
               <button type="submit" class="btn-dark" disabled={loginSubmitting}>
@@ -1271,13 +1296,28 @@
 
             <div class="field">
               <label for="setup-key">Chave de ativação do servidor</label>
-              <input
-                id="setup-key"
-                type="password"
-                bind:value={setupActivationKey}
-                placeholder="Informe a ADMIN_PASSWORD da VPS"
-                required
-              />
+              <div class="password-input-wrap">
+                <input
+                  id="setup-key"
+                  type={showSetupKey ? 'text' : 'password'}
+                  bind:value={setupActivationKey}
+                  placeholder="Informe a ADMIN_PASSWORD da VPS"
+                  required
+                />
+                <button
+                  type="button"
+                  class="password-toggle-btn"
+                  onclick={() => (showSetupKey = !showSetupKey)}
+                  aria-label={showSetupKey ? 'Ocultar chave de ativação' : 'Visualizar chave de ativação'}
+                  aria-pressed={showSetupKey}
+                >
+                  {#if showSetupKey}
+                    <EyeOff size={18} />
+                  {:else}
+                    <Eye size={18} />
+                  {/if}
+                </button>
+              </div>
             </div>
 
             <button type="submit" class="btn-dark" disabled={setupSubmitting}>
@@ -1304,28 +1344,58 @@
 
             <div class="field">
               <label for="setup-pass">Crie sua senha pessoal (mín. 10 caracteres)</label>
-              <input
-                id="setup-pass"
-                type="password"
-                bind:value={setupPassword}
-                minlength={10}
-                autocomplete="new-password"
-                placeholder="Crie uma senha forte"
-                required
-              />
+              <div class="password-input-wrap">
+                <input
+                  id="setup-pass"
+                  type={showSetupPassword ? 'text' : 'password'}
+                  bind:value={setupPassword}
+                  minlength={10}
+                  autocomplete="new-password"
+                  placeholder="Crie uma senha forte"
+                  required
+                />
+                <button
+                  type="button"
+                  class="password-toggle-btn"
+                  onclick={() => (showSetupPassword = !showSetupPassword)}
+                  aria-label={showSetupPassword ? 'Ocultar senha' : 'Visualizar senha'}
+                  aria-pressed={showSetupPassword}
+                >
+                  {#if showSetupPassword}
+                    <EyeOff size={18} />
+                  {:else}
+                    <Eye size={18} />
+                  {/if}
+                </button>
+              </div>
             </div>
 
             <div class="field">
               <label for="setup-pass2">Confirme sua senha pessoal</label>
-              <input
-                id="setup-pass2"
-                type="password"
-                bind:value={setupConfirmPassword}
-                minlength={10}
-                autocomplete="new-password"
-                placeholder="Repita a senha"
-                required
-              />
+              <div class="password-input-wrap">
+                <input
+                  id="setup-pass2"
+                  type={showSetupConfirm ? 'text' : 'password'}
+                  bind:value={setupConfirmPassword}
+                  minlength={10}
+                  autocomplete="new-password"
+                  placeholder="Repita a senha"
+                  required
+                />
+                <button
+                  type="button"
+                  class="password-toggle-btn"
+                  onclick={() => (showSetupConfirm = !showSetupConfirm)}
+                  aria-label={showSetupConfirm ? 'Ocultar confirmação de senha' : 'Visualizar confirmação de senha'}
+                  aria-pressed={showSetupConfirm}
+                >
+                  {#if showSetupConfirm}
+                    <EyeOff size={18} />
+                  {:else}
+                    <Eye size={18} />
+                  {/if}
+                </button>
+              </div>
             </div>
 
             <div class="field">
@@ -2453,6 +2523,36 @@
     font-family: inherit;
     font-size: 14px;
     color: var(--ink);
+  }
+  .password-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .password-input-wrap input {
+    padding-right: 42px;
+  }
+  .password-input-wrap input::-ms-reveal,
+  .password-input-wrap input::-ms-clear {
+    display: none;
+  }
+  .password-toggle-btn {
+    position: absolute;
+    right: 6px;
+    width: 32px;
+    height: 32px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    display: grid;
+    place-content: center;
+    cursor: pointer;
+    transition: color 0.15s, background 0.15s;
+  }
+  .password-toggle-btn:hover {
+    color: var(--espresso);
+    background: rgba(62, 42, 32, 0.06);
   }
 
   /* Seletor Principal: 2 botões grandes */

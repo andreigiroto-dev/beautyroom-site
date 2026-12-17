@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { Eye, EyeOff } from 'lucide-svelte';
   import { PIX_CONFIG } from '$lib/config';
   import { createSessionTimeout, type SessionTimeoutController } from '$lib/sessionTimer';
 
@@ -70,6 +71,7 @@
   // Campos de login
   let loginIdentifier = $state('');
   let loginPassword = $state('');
+  let showLoginPassword = $state(false);
 
   // Campos de cadastro
   let regName = $state('');
@@ -78,6 +80,8 @@
   let regCpf = $state('');
   let regPassword = $state('');
   let regConfirm = $state('');
+  let showRegPassword = $state(false);
+  let showRegConfirm = $state(false);
 
   // Edição de perfil
   let showProfileEdit = $state(false);
@@ -85,6 +89,8 @@
   let editCpf = $state('');
   let currentPassword = $state('');
   let newPassword = $state('');
+  let showCurrentPassword = $state(false);
+  let showNewPassword = $state(false);
   let profileSaving = $state(false);
 
   let stampsTotal = $derived(Math.max(3, settings.pointsPerReward || 10));
@@ -209,6 +215,7 @@
         return;
       }
       loginPassword = '';
+      showLoginPassword = false;
       await loadAccount();
     } catch {
       feedback = { type: 'error', text: 'Erro de conexão. Tente novamente.' };
@@ -244,6 +251,8 @@
       }
       regPassword = '';
       regConfirm = '';
+      showRegPassword = false;
+      showRegConfirm = false;
       const claimed = Number(data.claimedPoints || 0);
       feedback = {
         type: 'success',
@@ -310,6 +319,8 @@
       user = data.user;
       currentPassword = '';
       newPassword = '';
+      showCurrentPassword = false;
+      showNewPassword = false;
       showProfileEdit = false;
       feedback = { type: 'success', text: 'Dados atualizados com sucesso!' };
     } catch {
@@ -441,14 +452,29 @@
 
               <div class="field">
                 <label for="login-pass">Senha</label>
-                <input
-                  id="login-pass"
-                  type="password"
-                  bind:value={loginPassword}
-                  placeholder="Digite sua senha"
-                  autocomplete="current-password"
-                  required
-                />
+                <div class="password-input-wrap">
+                  <input
+                    id="login-pass"
+                    type={showLoginPassword ? 'text' : 'password'}
+                    bind:value={loginPassword}
+                    placeholder="Digite sua senha"
+                    autocomplete="current-password"
+                    required
+                  />
+                  <button
+                    type="button"
+                    class="password-toggle-btn"
+                    onclick={() => (showLoginPassword = !showLoginPassword)}
+                    aria-label={showLoginPassword ? 'Ocultar senha' : 'Visualizar senha'}
+                    aria-pressed={showLoginPassword}
+                  >
+                    {#if showLoginPassword}
+                      <EyeOff size={18} />
+                    {:else}
+                      <Eye size={18} />
+                    {/if}
+                  </button>
+                </div>
               </div>
 
               <button type="submit" class="btn-primary" disabled={submitting}>
@@ -509,27 +535,57 @@
               <div class="field-row">
                 <div class="field">
                   <label for="reg-pass">Senha (mín. 8 caracteres)</label>
-                  <input
-                    id="reg-pass"
-                    type="password"
-                    bind:value={regPassword}
-                    placeholder="Crie uma senha segura"
-                    autocomplete="new-password"
-                    minlength={8}
-                    required
-                  />
+                  <div class="password-input-wrap">
+                    <input
+                      id="reg-pass"
+                      type={showRegPassword ? 'text' : 'password'}
+                      bind:value={regPassword}
+                      placeholder="Crie uma senha segura"
+                      autocomplete="new-password"
+                      minlength={8}
+                      required
+                    />
+                    <button
+                      type="button"
+                      class="password-toggle-btn"
+                      onclick={() => (showRegPassword = !showRegPassword)}
+                      aria-label={showRegPassword ? 'Ocultar senha' : 'Visualizar senha'}
+                      aria-pressed={showRegPassword}
+                    >
+                      {#if showRegPassword}
+                        <EyeOff size={18} />
+                      {:else}
+                        <Eye size={18} />
+                      {/if}
+                    </button>
+                  </div>
                 </div>
                 <div class="field">
                   <label for="reg-confirm">Confirmar senha</label>
-                  <input
-                    id="reg-confirm"
-                    type="password"
-                    bind:value={regConfirm}
-                    placeholder="Repita a senha"
-                    autocomplete="new-password"
-                    minlength={8}
-                    required
-                  />
+                  <div class="password-input-wrap">
+                    <input
+                      id="reg-confirm"
+                      type={showRegConfirm ? 'text' : 'password'}
+                      bind:value={regConfirm}
+                      placeholder="Repita a senha"
+                      autocomplete="new-password"
+                      minlength={8}
+                      required
+                    />
+                    <button
+                      type="button"
+                      class="password-toggle-btn"
+                      onclick={() => (showRegConfirm = !showRegConfirm)}
+                      aria-label={showRegConfirm ? 'Ocultar confirmação de senha' : 'Visualizar confirmação de senha'}
+                      aria-pressed={showRegConfirm}
+                    >
+                      {#if showRegConfirm}
+                        <EyeOff size={18} />
+                      {:else}
+                        <Eye size={18} />
+                      {/if}
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -594,11 +650,52 @@
             <div class="field-row">
               <div class="field">
                 <label for="cur-pass">Senha atual (só para trocar senha)</label>
-                <input id="cur-pass" type="password" bind:value={currentPassword} autocomplete="current-password" />
+                <div class="password-input-wrap">
+                  <input
+                    id="cur-pass"
+                    type={showCurrentPassword ? 'text' : 'password'}
+                    bind:value={currentPassword}
+                    autocomplete="current-password"
+                  />
+                  <button
+                    type="button"
+                    class="password-toggle-btn"
+                    onclick={() => (showCurrentPassword = !showCurrentPassword)}
+                    aria-label={showCurrentPassword ? 'Ocultar senha atual' : 'Visualizar senha atual'}
+                    aria-pressed={showCurrentPassword}
+                  >
+                    {#if showCurrentPassword}
+                      <EyeOff size={18} />
+                    {:else}
+                      <Eye size={18} />
+                    {/if}
+                  </button>
+                </div>
               </div>
               <div class="field">
                 <label for="new-pass">Nova senha (mín. 8 caracteres)</label>
-                <input id="new-pass" type="password" bind:value={newPassword} autocomplete="new-password" minlength={8} />
+                <div class="password-input-wrap">
+                  <input
+                    id="new-pass"
+                    type={showNewPassword ? 'text' : 'password'}
+                    bind:value={newPassword}
+                    autocomplete="new-password"
+                    minlength={8}
+                  />
+                  <button
+                    type="button"
+                    class="password-toggle-btn"
+                    onclick={() => (showNewPassword = !showNewPassword)}
+                    aria-label={showNewPassword ? 'Ocultar nova senha' : 'Visualizar nova senha'}
+                    aria-pressed={showNewPassword}
+                  >
+                    {#if showNewPassword}
+                      <EyeOff size={18} />
+                    {:else}
+                      <Eye size={18} />
+                    {/if}
+                  </button>
+                </div>
               </div>
             </div>
             <button type="submit" class="btn-primary-sm" disabled={profileSaving}>
@@ -1036,6 +1133,36 @@
     outline: none;
     border-color: var(--gold);
     box-shadow: 0 0 0 3px rgba(189, 150, 94, 0.18);
+  }
+  .password-input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  .password-input-wrap input {
+    padding-right: 44px;
+  }
+  .password-input-wrap input::-ms-reveal,
+  .password-input-wrap input::-ms-clear {
+    display: none;
+  }
+  .password-toggle-btn {
+    position: absolute;
+    right: 6px;
+    width: 32px;
+    height: 32px;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--muted);
+    display: grid;
+    place-content: center;
+    cursor: pointer;
+    transition: color 0.15s, background 0.15s;
+  }
+  .password-toggle-btn:hover {
+    color: var(--espresso);
+    background: rgba(62, 42, 32, 0.06);
   }
 
   .btn-primary {
