@@ -51,9 +51,13 @@
       title="Clube Fidelidade Beauty Room (opcional)"
     >
       {#if loggedUser}
-        ✦ {loggedUser.name.split(' ')[0]} · <strong>{loggedUser.pointsBalance}/{pointsPerReward}</strong>
+        <span class="nav-loyalty-kicker">Minha conta</span>
+        <span class="nav-loyalty-main">
+          ✦ {loggedUser.name.split(' ')[0]} · <strong>{loggedUser.pointsBalance}/{pointsPerReward}</strong>
+        </span>
       {:else}
-        ✦ Clube Fidelidade
+        <span class="nav-loyalty-kicker">Login</span>
+        <span class="nav-loyalty-main">✦ Clube Fidelidade</span>
       {/if}
     </a>
   </nav>
@@ -75,23 +79,49 @@
 <style>
   .nav-loyalty-pill {
     display: inline-flex;
+    flex-direction: column;
     align-items: center;
-    gap: 5px;
-    padding: 7px 14px;
+    justify-content: center;
+    text-align: center;
+    gap: 2px;
+    padding: 9px 22px;
+    min-height: 46px;
     border-radius: 999px;
-    border: 1px solid rgba(189, 150, 94, 0.5);
-    background: rgba(255, 250, 244, 0.92);
+    border: 1px solid rgba(189, 150, 94, 0.58);
+    background: rgba(255, 250, 244, 0.96);
     color: var(--espresso);
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.4px;
+    box-shadow: 0 4px 14px rgba(189, 150, 94, 0.14);
     white-space: nowrap;
+    line-height: 1.1;
     transition: all 0.2s ease;
+  }
+  .nav-loyalty-kicker {
+    font-size: 9px;
+    font-weight: 700;
+    letter-spacing: 1.5px;
+    text-transform: uppercase;
+    color: var(--gold, #bd965e);
+    line-height: 1;
+    transition: color 0.2s ease;
+  }
+  .nav-loyalty-main {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    font-size: 12.5px;
+    font-weight: 600;
+    letter-spacing: 0.35px;
+    line-height: 1.15;
   }
   .nav-loyalty-pill:hover {
     background: var(--espresso);
     color: var(--ivory) !important;
     border-color: var(--espresso);
+    box-shadow: 0 6px 18px rgba(62, 42, 32, 0.18);
     transform: translateY(-1px);
+  }
+  .nav-loyalty-pill:hover .nav-loyalty-kicker {
+    color: var(--gold-light, #e6cfa8);
   }
 </style>
