@@ -50,15 +50,18 @@
       onclick={handleNavClick}
       title="Clube Fidelidade Beauty Room (opcional)"
     >
-      {#if loggedUser}
-        <span class="nav-loyalty-kicker">Minha conta</span>
-        <span class="nav-loyalty-main">
-          ✦ {loggedUser.name.split(' ')[0]} · <strong>{loggedUser.pointsBalance}/{pointsPerReward}</strong>
-        </span>
-      {:else}
-        <span class="nav-loyalty-kicker">Login</span>
-        <span class="nav-loyalty-main">✦ Clube Fidelidade</span>
-      {/if}
+      <span class="nav-loyalty-shine" aria-hidden="true"></span>
+      <span class="nav-loyalty-content">
+        {#if loggedUser}
+          <span class="nav-loyalty-kicker">Minha conta</span>
+          <span class="nav-loyalty-main">
+            ✦ {loggedUser.name.split(' ')[0]} · <strong>{loggedUser.pointsBalance}/{pointsPerReward}</strong>
+          </span>
+        {:else}
+          <span class="nav-loyalty-kicker">Login</span>
+          <span class="nav-loyalty-main">✦ Clube Fidelidade</span>
+        {/if}
+      </span>
     </a>
   </nav>
 
@@ -78,31 +81,39 @@
 
 <style>
   .nav-loyalty-pill {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 9px 22px;
+    min-height: 46px;
+    border-radius: 8px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: linear-gradient(135deg, #bd965e 0%, #9e7640 100%);
+    color: #ffffff !important;
+    box-shadow: 0 8px 22px rgba(189, 150, 94, 0.35);
+    overflow: hidden;
+    white-space: nowrap;
+    line-height: 1.1;
+    transition: all 0.3s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+  .nav-loyalty-content {
+    position: relative;
+    z-index: 2;
     display: inline-flex;
     flex-direction: column;
     align-items: center;
     justify-content: center;
     text-align: center;
     gap: 2px;
-    padding: 9px 22px;
-    min-height: 46px;
-    border-radius: 999px;
-    border: 1px solid rgba(189, 150, 94, 0.58);
-    background: rgba(255, 250, 244, 0.96);
-    color: var(--espresso);
-    box-shadow: 0 4px 14px rgba(189, 150, 94, 0.14);
-    white-space: nowrap;
-    line-height: 1.1;
-    transition: all 0.2s ease;
   }
   .nav-loyalty-kicker {
     font-size: 9px;
     font-weight: 700;
     letter-spacing: 1.5px;
     text-transform: uppercase;
-    color: var(--gold, #bd965e);
+    color: rgba(255, 255, 255, 0.9);
     line-height: 1;
-    transition: color 0.2s ease;
   }
   .nav-loyalty-main {
     display: inline-flex;
@@ -110,18 +121,33 @@
     justify-content: center;
     gap: 5px;
     font-size: 12.5px;
-    font-weight: 600;
-    letter-spacing: 0.35px;
+    font-weight: 700;
+    letter-spacing: 0.45px;
+    color: #ffffff;
     line-height: 1.15;
   }
-  .nav-loyalty-pill:hover {
-    background: var(--espresso);
-    color: var(--ivory) !important;
-    border-color: var(--espresso);
-    box-shadow: 0 6px 18px rgba(62, 42, 32, 0.18);
-    transform: translateY(-1px);
+  .nav-loyalty-shine {
+    position: absolute;
+    top: 0;
+    left: -100%;
+    width: 60%;
+    height: 100%;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+    transform: skewX(-20deg);
+    animation: navShimmerButton 4s infinite ease-in-out;
+    pointer-events: none;
+    z-index: 1;
   }
-  .nav-loyalty-pill:hover .nav-loyalty-kicker {
-    color: var(--gold-light, #e6cfa8);
+  @keyframes navShimmerButton {
+    0% { left: -100%; }
+    25% { left: 160%; }
+    100% { left: 160%; }
+  }
+  .nav-loyalty-pill:hover {
+    background: linear-gradient(135deg, #caa36b 0%, #ad8249 100%);
+    color: #ffffff !important;
+    border-color: rgba(255, 255, 255, 0.35);
+    box-shadow: 0 12px 28px rgba(189, 150, 94, 0.48);
+    transform: translateY(-2px) scale(1.02);
   }
 </style>
