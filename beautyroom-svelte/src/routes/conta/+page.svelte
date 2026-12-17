@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { PIX_CONFIG } from '$lib/config';
+  import { createSessionTimeout, type SessionTimeoutController } from '$lib/sessionTimer';
 
   interface ClientUser {
     id: string;
@@ -158,6 +159,8 @@
     return Number(val || 0).toFixed(2).replace('.', ',');
   }
 
+  let sessionTimeout: SessionTimeoutController | null = null;
+
   async function loadAccount() {
     loading = true;
     try {
@@ -172,7 +175,9 @@
         pastAppointments = data.pastAppointments || [];
         editName = data.user.name || '';
         editCpf = data.user.cpf ? formatCpfMask(data.user.cpf) : '';
+        sessionTimeout?.schedule(data.sessionExpiresAt);
       } else {
+        sessionTimeout?.clear();
         user = null;
         ledger = [];
         upcomingAppointments = [];
@@ -255,12 +260,28 @@
     }
   }
 
-  async function handleLogout() {
-    await fetch('/api/auth/logout', { method: 'POST' });
+  async function performLogout(expired = false) {
+    sessionTimeout?.clear();
+    try {
+      await fetch('/api/auth/logout', { method: 'POST' });
+    } catch {
+      // Logout local garantido mesmo sem conexão
+    }
     user = null;
     ledger = [];
+    upcomingAppointments = [];
+    pastAppointments = [];
     showProfileEdit = false;
-    feedback = null;
+    feedback = expired
+      ? {
+          type: 'error',
+          text: 'Sua sessão expirou após 30 minutos. Faça login novamente para continuar.'
+        }
+      : null;
+  }
+
+  async function handleLogout() {
+    await performLogout(false);
   }
 
   async function handleSaveProfile(e: SubmitEvent) {
@@ -299,7 +320,12 @@
   }
 
   onMount(() => {
+    sessionTimeout = createSessionTimeout(() => performLogout(true));
     loadAccount();
+    return () => {
+      sessionTimeout?.destroy();
+      sessionTimeout = null;
+    };
   });
 </script>
 

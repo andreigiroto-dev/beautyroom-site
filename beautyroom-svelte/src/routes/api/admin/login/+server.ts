@@ -4,7 +4,7 @@ import {
   checkRateLimit,
   createSession,
   destroySession,
-  getAuthenticatedAdmin,
+  getAuthenticatedAdminSession,
   getPendingAdmin2faUsername,
   verifyPassword
 } from '$lib/server/auth';
@@ -15,19 +15,20 @@ import type { RequestHandler } from './$types';
 
 export const GET: RequestHandler = async ({ cookies, locals }) => {
   try {
-    const admin = await getAuthenticatedAdmin(cookies);
-    if (admin) {
-      locals.authUser = { id: admin.username, name: admin.username };
+    const sessionAuth = await getAuthenticatedAdminSession(cookies);
+    if (sessionAuth) {
+      locals.authUser = { id: sessionAuth.admin.username, name: sessionAuth.admin.username };
     }
     return json({
-      authenticated: Boolean(admin),
-      admin
+      authenticated: Boolean(sessionAuth),
+      admin: sessionAuth?.admin || null,
+      sessionExpiresAt: sessionAuth ? sessionAuth.expiresAt.toISOString() : null
     });
   } catch (err: unknown) {
     if (err instanceof DatabaseUnavailableError) {
-      return json({ authenticated: false, admin: null, dbUnavailable: true });
+      return json({ authenticated: false, admin: null, sessionExpiresAt: null, dbUnavailable: true });
     }
-    return json({ authenticated: false, admin: null });
+    return json({ authenticated: false, admin: null, sessionExpiresAt: null });
   }
 };
 
@@ -113,7 +114,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals, getClient
       );
 
       await destroySession(cookies, 'admin_2fa_pending');
-      await createSession(cookies, 'admin', null, admin.username);
+      const sessionExpiresAt = await createSession(cookies, 'admin', null, admin.username);
       locals.authUser = { id: admin.username, name: admin.username };
       registrarLog(
         'info',
@@ -124,6 +125,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals, getClient
 
       return json({
         authenticated: true,
+        sessionExpiresAt: sessionExpiresAt.toISOString(),
         admin: {
           username: admin.username,
           displayName: admin.displayName,

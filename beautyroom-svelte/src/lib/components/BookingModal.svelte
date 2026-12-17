@@ -19,6 +19,7 @@
     FileText,
     ChevronDown,
     ChevronUp,
+    Search,
   } from "lucide-svelte";
   import {
     SERVICES,
@@ -59,14 +60,56 @@
 
   // Lista de procedimentos selecionados (permite marcar e desmarcar qualquer item, inclusive o 1º)
   let selectedServiceIds = $state<string[]>([]);
+  let serviceSearch = $state("");
   let stepError = $state<string | null>(null);
   let wasOpen = false;
+
+  function normalizeSearchText(text: string): string {
+    return text
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase()
+      .trim();
+  }
+
+  let isSearchingServices = $derived(serviceSearch.trim().length > 0);
+  let filteredCategories = $derived.by(() => {
+    const q = normalizeSearchText(serviceSearch);
+    if (!q) return CATEGORIES;
+
+    return CATEGORIES.map((cat) => {
+      const catMatches =
+        normalizeSearchText(cat.title).includes(q) ||
+        normalizeSearchText(cat.subtitle).includes(q);
+
+      if (!cat.isExpandable) {
+        const directSvc = cat.directServiceId ? SERVICES[cat.directServiceId] : null;
+        const directMatches = directSvc
+          ? normalizeSearchText(directSvc.name).includes(q) ||
+            normalizeSearchText(directSvc.description || "").includes(q)
+          : false;
+        return catMatches || directMatches ? cat : null;
+      }
+
+      if (catMatches) return cat;
+
+      const matchingServices = cat.services.filter(
+        (s) =>
+          normalizeSearchText(s.name).includes(q) ||
+          normalizeSearchText(s.description || "").includes(q) ||
+          normalizeSearchText(s.badge || "").includes(q),
+      );
+      if (matchingServices.length === 0) return null;
+      return { ...cat, services: matchingServices };
+    }).filter((cat): cat is (typeof CATEGORIES)[number] => cat !== null);
+  });
 
   // Sincroniza o estado apenas na transição de abertura/fechamento do modal (sem loop reativo)
   $effect(() => {
     if (isOpen && !wasOpen) {
       wasOpen = true;
       currentStep = 1;
+      serviceSearch = "";
       selectedTime = null;
       calendarSynced = false;
       stepError = null;
@@ -104,6 +147,7 @@
       }
     } else if (!isOpen && wasOpen) {
       wasOpen = false;
+      serviceSearch = "";
       clearSensitiveCardFields();
       if (typeof document !== "undefined") {
         document.body.style.overflow = "";
@@ -949,19 +993,58 @@
         <!-- ETAPA 1: Procedimentos Organizados por Categorias Interativas -->
         {#if currentStep === 1}
           <div class="booking-step" in:fly={{ x: 20, duration: 280 }}>
-            <div class="step-intro">
-              <h3>1. Escolha a categoria e o procedimento</h3>
-              <p>
-                Toque nas categorias para expandir os procedimentos e selecione
-                o serviço desejado.
-              </p>
+            <div class="step-intro step-intro-row">
+              <div class="step-intro-text">
+                <h3>1. Escolha a categoria e o procedimento</h3>
+                <p>
+                  Toque nas categorias para expandir os procedimentos e selecione
+                  o serviço desejado.
+                </p>
+              </div>
+              <div class="service-search-box">
+                <span class="service-search-icon" aria-hidden="true">
+                  <Search size={15} />
+                </span>
+                <input
+                  type="search"
+                  class="service-search-input"
+                  bind:value={serviceSearch}
+                  placeholder="Buscar procedimento..."
+                  aria-label="Pesquisar procedimento"
+                  autocomplete="off"
+                />
+                {#if serviceSearch}
+                  <button
+                    type="button"
+                    class="service-search-clear"
+                    onclick={() => (serviceSearch = "")}
+                    aria-label="Limpar busca"
+                  >
+                    <X size={13} />
+                  </button>
+                {/if}
+              </div>
             </div>
 
             <!-- Grade dos 4 Botões Flutuantes Principais -->
             <div class="categories-accordion-list">
-              {#each CATEGORIES as cat}
+              {#if filteredCategories.length === 0}
+                <div class="service-search-empty">
+                  <p>
+                    Nenhum procedimento encontrado para <strong>"{serviceSearch.trim()}"</strong>.
+                  </p>
+                  <button
+                    type="button"
+                    class="service-search-reset-btn"
+                    onclick={() => (serviceSearch = "")}
+                  >
+                    Limpar busca
+                  </button>
+                </div>
+              {/if}
+              {#each filteredCategories as cat (cat.id)}
                 {@const isCombo = !cat.isExpandable}
-                {@const isExpanded = expandedCategory === cat.id}
+                {@const isExpanded = isSearchingServices ? cat.isExpandable : expandedCategory === cat.id}
                 {@const isSelectedDirect =
                   isCombo && cat.directServiceId && selectedServiceIds.includes(cat.directServiceId)}
                 {@const hasSelectedChild = cat.services.some(
@@ -1008,7 +1091,7 @@
                       {:else}
                         <div class="cat-toggle-action">
                           <span class="cat-count-pill"
-                            >{cat.services.length} opções</span
+                            >{cat.services.length} {cat.services.length === 1 ? "opção" : "opções"}</span
                           >
                           <span class="cat-chevron">
                             {#if isExpanded}
@@ -1902,6 +1985,17 @@
   .step-intro {
     margin-bottom: 20px;
   }
+  .step-intro-row {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  .step-intro-text {
+    flex: 1 1 280px;
+    min-width: 0;
+  }
   .step-intro h3 {
     font:
       500 18px "Playfair Display",
@@ -1913,6 +2007,107 @@
     color: var(--muted);
     font-size: 11px;
     margin: 0;
+  }
+  .service-search-box {
+    position: relative;
+    flex: 0 1 270px;
+    width: 100%;
+    min-width: 210px;
+    display: flex;
+    align-items: center;
+  }
+  .service-search-icon {
+    position: absolute;
+    left: 12px;
+    display: inline-flex;
+    align-items: center;
+    color: var(--muted);
+    pointer-events: none;
+  }
+  .service-search-input {
+    width: 100%;
+    height: 38px;
+    padding: 0 34px 0 36px;
+    border-radius: 999px;
+    border: 1px solid rgba(189, 150, 94, 0.35);
+    background: #ffffff;
+    color: var(--espresso);
+    font-family: inherit;
+    font-size: 12px;
+    outline: none;
+    transition: border-color 0.2s, box-shadow 0.2s;
+  }
+  .service-search-input::placeholder {
+    color: var(--muted);
+    opacity: 0.85;
+  }
+  .service-search-input:focus {
+    border-color: var(--gold);
+    box-shadow: 0 0 0 3px rgba(189, 150, 94, 0.14);
+  }
+  .service-search-input::-webkit-search-cancel-button {
+    -webkit-appearance: none;
+    appearance: none;
+  }
+  .service-search-clear {
+    position: absolute;
+    right: 8px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    border: none;
+    background: var(--sand);
+    color: var(--espresso);
+    display: grid;
+    place-content: center;
+    cursor: pointer;
+    transition: background 0.15s;
+  }
+  .service-search-clear:hover {
+    background: var(--gold-light);
+  }
+  .service-search-empty {
+    text-align: center;
+    padding: 28px 18px;
+    border-radius: 14px;
+    border: 1px dashed rgba(189, 150, 94, 0.45);
+    background: rgba(255, 255, 255, 0.7);
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  .service-search-empty p {
+    margin: 0 0 12px;
+  }
+  .service-search-empty strong {
+    color: var(--espresso);
+  }
+  .service-search-reset-btn {
+    padding: 7px 16px;
+    border-radius: 999px;
+    border: 1px solid var(--gold);
+    background: transparent;
+    color: var(--espresso);
+    font-size: 11.5px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s;
+  }
+  .service-search-reset-btn:hover {
+    background: var(--sand);
+  }
+  @media (max-width: 640px) {
+    .step-intro-row {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 12px;
+    }
+    .step-intro-text {
+      flex: none;
+    }
+    .service-search-box {
+      flex: none;
+      max-width: 100%;
+    }
   }
 
   /* Acordeão de Categorias e Botões Flutuantes Interativos (Visual Fluido & Orgânico) */

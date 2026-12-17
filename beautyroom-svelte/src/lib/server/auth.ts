@@ -8,8 +8,9 @@ export const CLIENT_COOKIE_NAME = 'br_session';
 export const ADMIN_COOKIE_NAME = 'br_admin_session';
 export const ADMIN_PENDING_COOKIE_NAME = 'br_admin_2fa';
 
-const CLIENT_SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000; // 30 dias
-const ADMIN_SESSION_TTL_MS = 12 * 60 * 60 * 1000; // 12 horas
+export const SESSION_TTL_MS = 30 * 60 * 1000; // 30 minutos a partir do início da sessão
+const CLIENT_SESSION_TTL_MS = SESSION_TTL_MS;
+const ADMIN_SESSION_TTL_MS = SESSION_TTL_MS;
 const ADMIN_PENDING_TTL_MS = 5 * 60 * 1000; // 5 minutos para digitar o código 2FA
 
 const SCRYPT_KEYLEN = 64;
@@ -120,7 +121,7 @@ export async function createSession(
   role: 'client' | 'admin' | 'admin_2fa_pending',
   userId?: ObjectId | null,
   adminUsername?: string | null
-): Promise<void> {
+): Promise<Date> {
   const { sessions } = await getCollections();
   const rawToken = crypto.randomBytes(32).toString('hex');
   const tokenHash = sha256Hex(rawToken);
@@ -156,6 +157,8 @@ export async function createSession(
     secure: isProductionEnv(),
     maxAge: Math.floor(ttlMs / 1000)
   });
+
+  return expiresAt;
 }
 
 export async function destroySession(
@@ -193,7 +196,9 @@ export async function getPendingAdmin2faUsername(cookies: Cookies): Promise<stri
   return session?.adminUsername || null;
 }
 
-export async function getAuthenticatedClient(cookies: Cookies): Promise<UserDoc | null> {
+export async function getAuthenticatedClientSession(
+  cookies: Cookies
+): Promise<{ user: UserDoc; expiresAt: Date } | null> {
   const rawToken = cookies.get(CLIENT_COOKIE_NAME);
   if (!rawToken || !/^[a-f0-9]{64}$/.test(rawToken)) return null;
 
@@ -206,12 +211,20 @@ export async function getAuthenticatedClient(cookies: Cookies): Promise<UserDoc 
   if (!session || !session.userId) return null;
 
   const user = await users.findOne({ _id: session.userId });
-  return user || null;
+  if (!user) return null;
+
+  return { user, expiresAt: session.expiresAt };
 }
 
-export async function getAuthenticatedAdmin(
-  cookies: Cookies
-): Promise<{ username: string; displayName: string; role: 'owner' | 'admin' } | null> {
+export async function getAuthenticatedClient(cookies: Cookies): Promise<UserDoc | null> {
+  const auth = await getAuthenticatedClientSession(cookies);
+  return auth?.user || null;
+}
+
+export async function getAuthenticatedAdminSession(cookies: Cookies): Promise<{
+  admin: { username: string; displayName: string; role: 'owner' | 'admin' };
+  expiresAt: Date;
+} | null> {
   const rawToken = cookies.get(ADMIN_COOKIE_NAME);
   if (!rawToken || !/^[a-f0-9]{64}$/.test(rawToken)) return null;
 
@@ -231,10 +244,20 @@ export async function getAuthenticatedAdmin(
   if (!admin) return null;
 
   return {
-    username: admin.username,
-    displayName: admin.displayName,
-    role: admin.role
+    admin: {
+      username: admin.username,
+      displayName: admin.displayName,
+      role: admin.role
+    },
+    expiresAt: session.expiresAt
   };
+}
+
+export async function getAuthenticatedAdmin(
+  cookies: Cookies
+): Promise<{ username: string; displayName: string; role: 'owner' | 'admin' } | null> {
+  const auth = await getAuthenticatedAdminSession(cookies);
+  return auth?.admin || null;
 }
 
 export async function isAuthenticatedAdmin(cookies: Cookies): Promise<boolean> {

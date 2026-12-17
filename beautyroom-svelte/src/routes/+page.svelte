@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { createSessionTimeout } from "$lib/sessionTimer";
   import Navbar from "$lib/components/Navbar.svelte";
   import Hero from "$lib/components/Hero.svelte";
   import About from "$lib/components/About.svelte";
@@ -29,20 +30,36 @@
     isBookingOpen = true;
   }
 
-  onMount(async () => {
-    try {
-      const res = await fetch("/api/auth/me");
-      if (!res.ok) return;
-      const data = await res.json();
-      if (data?.settings?.pointsPerReward) {
-        pointsPerReward = data.settings.pointsPerReward;
+  onMount(() => {
+    const sessionTimeout = createSessionTimeout(async () => {
+      try {
+        await fetch("/api/auth/logout", { method: "POST" });
+      } catch {
+        // Silencioso
       }
-      if (data?.authenticated && data?.user) {
-        loggedUser = data.user;
+      loggedUser = null;
+    });
+
+    (async () => {
+      try {
+        const res = await fetch("/api/auth/me");
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data?.settings?.pointsPerReward) {
+          pointsPerReward = data.settings.pointsPerReward;
+        }
+        if (data?.authenticated && data?.user) {
+          loggedUser = data.user;
+          sessionTimeout.schedule(data.sessionExpiresAt);
+        }
+      } catch {
+        // Login é 100% opcional; falha silenciosa não afeta o site
       }
-    } catch {
-      // Login é 100% opcional; falha silenciosa não afeta o site
-    }
+    })();
+
+    return () => {
+      sessionTimeout.destroy();
+    };
   });
 </script>
 

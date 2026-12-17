@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { CATEGORIES, SERVICES } from '$lib/config';
+  import { createSessionTimeout, type SessionTimeoutController } from '$lib/sessionTimer';
 
   interface HistoryItem {
     id: string;
@@ -281,6 +282,8 @@
     return MONTHS.find((m) => m.value === monthNum)?.label || '';
   }
 
+  let sessionTimeout: SessionTimeoutController | null = null;
+
   async function checkSession() {
     loading = true;
     try {
@@ -289,7 +292,10 @@
       authenticated = Boolean(data.authenticated);
       currentAdmin = data.admin || null;
       if (authenticated) {
+        sessionTimeout?.schedule(data.sessionExpiresAt);
         await Promise.all([fetchRecords(), fetchClients()]);
+      } else {
+        sessionTimeout?.clear();
       }
     } finally {
       loading = false;
@@ -357,6 +363,7 @@
       authenticated = true;
       currentAdmin = data.admin || null;
       activeModule = null;
+      sessionTimeout?.schedule(data.sessionExpiresAt);
       await Promise.all([fetchRecords(), fetchClients()]);
     } catch {
       feedback = { type: 'error', text: 'Erro de conexão ao validar 2FA.' };
@@ -436,6 +443,7 @@
       authenticated = true;
       currentAdmin = data.admin || null;
       activeModule = null;
+      sessionTimeout?.schedule(data.sessionExpiresAt);
       feedback = {
         type: 'success',
         text: `Conta ${currentAdmin?.username} ativada com senha pessoal e Google Authenticator!`
@@ -550,15 +558,33 @@
     }
   }
 
-  async function handleAdminLogout() {
-    await fetch('/api/admin/logout', { method: 'POST' });
+  async function performAdminLogout(expired = false) {
+    sessionTimeout?.clear();
+    try {
+      await fetch('/api/admin/logout', { method: 'POST' });
+    } catch {
+      // Logout local garantido mesmo sem conexão
+    }
     authenticated = false;
     currentAdmin = null;
     activeModule = null;
     loginStep = 'credentials';
+    showSecurityModal = false;
+    showRecordForm = false;
+    awardingClient = null;
+    pwdModalClient = null;
     clients = [];
     records = [];
-    feedback = null;
+    feedback = expired
+      ? {
+          type: 'error',
+          text: 'Sessão encerrada automaticamente após 30 minutos. Faça login novamente.'
+        }
+      : null;
+  }
+
+  async function handleAdminLogout() {
+    await performAdminLogout(false);
   }
 
   function selectModule(mod: 'records' | 'loyalty') {
@@ -1056,7 +1082,12 @@
   }
 
   onMount(() => {
+    sessionTimeout = createSessionTimeout(() => performAdminLogout(true));
     checkSession();
+    return () => {
+      sessionTimeout?.destroy();
+      sessionTimeout = null;
+    };
   });
 </script>
 

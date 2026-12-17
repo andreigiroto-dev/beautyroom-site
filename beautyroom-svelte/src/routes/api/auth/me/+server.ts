@@ -2,6 +2,7 @@ import { json } from '@sveltejs/kit';
 import { isValidCPF, sanitizeText } from '$lib/security';
 import {
   getAuthenticatedClient,
+  getAuthenticatedClientSession,
   hashPassword,
   isPlaceholderEmail,
   serializeClient,
@@ -26,17 +27,19 @@ export const GET: RequestHandler = async ({ cookies, locals }) => {
       isActive: settings.isActive
     };
 
-    const user = await getAuthenticatedClient(cookies);
-    if (!user) {
+    const sessionAuth = await getAuthenticatedClientSession(cookies);
+    if (!sessionAuth) {
       return json({
         authenticated: false,
         user: null,
+        sessionExpiresAt: null,
         ledger: [],
         upcomingAppointments: [],
         pastAppointments: [],
         settings: publicSettings
       });
     }
+    const { user, expiresAt } = sessionAuth;
     locals.authUser = { id: String(user._id), name: user.name };
 
     const { ledger, appointments } = await getCollections();
@@ -79,6 +82,7 @@ export const GET: RequestHandler = async ({ cookies, locals }) => {
     return json({
       authenticated: true,
       user: serializeClient(user),
+      sessionExpiresAt: expiresAt.toISOString(),
       settings: publicSettings,
       upcomingAppointments,
       pastAppointments,

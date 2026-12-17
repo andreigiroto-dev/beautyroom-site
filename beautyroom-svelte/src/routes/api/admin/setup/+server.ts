@@ -148,7 +148,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals, getClient
       }
     );
 
-    await createSession(cookies, 'admin', null, admin.username);
+    const sessionExpiresAt = await createSession(cookies, 'admin', null, admin.username);
     locals.authUser = { id: admin.username, name: admin.username };
     registrarLog(
       'info',
@@ -165,6 +165,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals, getClient
 
     return json({
       authenticated: true,
+      sessionExpiresAt: sessionExpiresAt.toISOString(),
       admin: {
         username: admin.username,
         displayName: admin.displayName,
