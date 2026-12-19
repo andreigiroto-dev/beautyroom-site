@@ -1,6 +1,12 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Eye, EyeOff } from 'lucide-svelte';
+  import {
+    createEmptyAnamnesis,
+    sanitizeAnamnesis,
+    type AnamnesisData
+  } from '$lib/anamnesis';
+  import AnamnesisEditor from '$lib/components/AnamnesisEditor.svelte';
   import { CATEGORIES, SERVICES } from '$lib/config';
   import { createSessionTimeout, type SessionTimeoutController } from '$lib/sessionTimer';
 
@@ -55,6 +61,8 @@
     services: string[];
     serviceNames: string[];
     notes: string;
+    anamnesis?: AnamnesisData;
+    hasAnamnesis?: boolean;
     loyaltyPoints: number | null;
     loyaltyRedeemed: number | null;
     createdAt: string | null;
@@ -162,6 +170,8 @@
   let formBirthDate = $state('');
   let formServices = $state<string[]>([]);
   let formNotes = $state('');
+  let formAnamnesis = $state<AnamnesisData>(createEmptyAnamnesis());
+  let anamnesisExpanded = $state(false);
   let recordSaving = $state(false);
   let recordDeletingId = $state<string | null>(null);
 
@@ -644,17 +654,21 @@
     formBirthDate = '';
     formServices = [];
     formNotes = '';
+    formAnamnesis = createEmptyAnamnesis();
+    anamnesisExpanded = false;
     showRecordForm = true;
     feedback = null;
   }
 
-  function openEditRecordForm(rec: ClientRecord) {
+  function openEditRecordForm(rec: ClientRecord, openAnamnesis = false) {
     editingRecordId = rec.id;
     formName = rec.name;
     formPhone = rec.phoneFormatted;
     formBirthDate = rec.birthDate || '';
     formServices = [...rec.services];
     formNotes = rec.notes || '';
+    formAnamnesis = sanitizeAnamnesis(rec.anamnesis);
+    anamnesisExpanded = openAnamnesis;
     recNewPass = '';
     recConfirmPass = '';
     recPassShow = false;
@@ -774,7 +788,8 @@
         phone: formPhone,
         birthDate: formBirthDate,
         services: formServices,
-        notes: formNotes
+        notes: formNotes,
+        anamnesis: formAnamnesis
       };
       const url = editingRecordId ? `/api/admin/records/${editingRecordId}` : '/api/admin/records';
       const method = editingRecordId ? 'PUT' : 'POST';
@@ -1592,6 +1607,12 @@
                 ></textarea>
               </div>
 
+              <AnamnesisEditor
+                bind:value={formAnamnesis}
+                bind:expanded={anamnesisExpanded}
+                clientName={formName}
+              />
+
               <div class="form-submit-row">
                 <button type="submit" class="btn-dark" disabled={recordSaving}>
                   {recordSaving
@@ -1764,6 +1785,11 @@
                             ✦ Fidelidade: {rec.loyaltyPoints}/{settings.pointsPerReward} pts
                           </span>
                         {/if}
+                        {#if rec.hasAnamnesis}
+                          <span class="anamnesis-filled-badge">
+                            📋 Anamnese preenchida
+                          </span>
+                        {/if}
                       </div>
                       <p class="client-contact">
                         📱 {rec.phoneFormatted}
@@ -1780,6 +1806,9 @@
                       >
                         WhatsApp
                       </a>
+                      <button type="button" class="btn-ghost" onclick={() => openEditRecordForm(rec, true)}>
+                        📋 Anamnese
+                      </button>
                       <button type="button" class="btn-ghost" onclick={() => openEditRecordForm(rec)}>
                         Editar
                       </button>
@@ -2841,6 +2870,15 @@
   .loyalty-link-badge {
     background: rgba(62, 42, 32, 0.08);
     color: var(--espresso);
+    font-size: 11px;
+    font-weight: 600;
+    padding: 3px 9px;
+    border-radius: 999px;
+  }
+  .anamnesis-filled-badge {
+    background: #f3e4d2;
+    color: #5c2e0e;
+    border: 1px solid rgba(117, 60, 18, 0.35);
     font-size: 11px;
     font-weight: 600;
     padding: 3px 9px;

@@ -1,5 +1,6 @@
 import { json } from '@sveltejs/kit';
 import { ObjectId } from 'mongodb';
+import { hasAnamnesisContent, sanitizeAnamnesis } from '$lib/anamnesis';
 import { SERVICES } from '$lib/config';
 import {
   isValidIsoDate,
@@ -64,6 +65,8 @@ export const PUT: RequestHandler = async ({ params, request, cookies, locals }) 
     const birth = parseBirthDate(body?.birthDate);
     const services = resolveValidServiceIds(body?.services);
     const notes = sanitizeMultiline(body?.notes, 1000);
+    const hasAnamnesisPayload = body && typeof body === 'object' && 'anamnesis' in body;
+    const sanitizedAnamnesis = hasAnamnesisPayload ? sanitizeAnamnesis(body.anamnesis) : undefined;
 
     if (name.length < 2) {
       return json({ error: 'Informe o nome da cliente (mínimo 2 caracteres).' }, { status: 400 });
@@ -86,18 +89,23 @@ export const PUT: RequestHandler = async ({ params, request, cookies, locals }) 
       );
     }
 
+    const updateFields: Record<string, unknown> = {
+      name,
+      phone,
+      birthDate: birth.birthDate,
+      birthMonth: birth.birthMonth,
+      services,
+      notes,
+      updatedAt: new Date()
+    };
+    if (sanitizedAnamnesis !== undefined) {
+      updateFields.anamnesis = sanitizedAnamnesis;
+    }
+
     const updated = await records.findOneAndUpdate(
       { _id: oid },
       {
-        $set: {
-          name,
-          phone,
-          birthDate: birth.birthDate,
-          birthMonth: birth.birthMonth,
-          services,
-          notes,
-          updatedAt: new Date()
-        }
+        $set: updateFields
       },
       { returnDocument: 'after' }
     );
@@ -105,6 +113,7 @@ export const PUT: RequestHandler = async ({ params, request, cookies, locals }) 
     if (!updated) {
       return json({ error: 'Cadastro não encontrado.' }, { status: 404 });
     }
+    const finalAnamnesis = sanitizeAnamnesis(updated.anamnesis);
     registrarLog(
       'info',
       `Auditoria: ficha de cliente atualizada por ${admin.username}`,
@@ -113,7 +122,10 @@ export const PUT: RequestHandler = async ({ params, request, cookies, locals }) 
         acao: 'clientes.editar_ficha',
         ator: admin.username,
         alvo: String(updated._id),
-        detalhes: JSON.stringify({ servicosCount: services.length })
+        detalhes: JSON.stringify({
+          servicosCount: services.length,
+          possuiAnamnese: hasAnamnesisContent(finalAnamnesis)
+        })
       },
       { sentryTraceId: locals.sentryTraceId }
     );
@@ -129,6 +141,8 @@ export const PUT: RequestHandler = async ({ params, request, cookies, locals }) 
         services: updated.services || [],
         serviceNames: (updated.services || []).map((id) => SERVICES[id]?.name).filter(Boolean),
         notes: updated.notes || '',
+        anamnesis: finalAnamnesis,
+        hasAnamnesis: hasAnamnesisContent(finalAnamnesis),
         createdAt: updated.createdAt?.toISOString?.() || null,
         updatedAt: updated.updatedAt?.toISOString?.() || null
       }

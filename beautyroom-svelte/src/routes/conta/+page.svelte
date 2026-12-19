@@ -1,6 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Eye, EyeOff } from 'lucide-svelte';
+  import type { AnamnesisData } from '$lib/anamnesis';
+  import AnamnesisViewer from '$lib/components/AnamnesisViewer.svelte';
   import { PIX_CONFIG } from '$lib/config';
   import { createSessionTimeout, type SessionTimeoutController } from '$lib/sessionTimer';
 
@@ -49,9 +51,16 @@
     isActive: boolean;
   }
 
+  interface ClientAnamnesisPayload {
+    data: AnamnesisData;
+    birthDate: string;
+    updatedAt: string | null;
+  }
+
   let loading = $state(true);
   let dbUnavailable = $state(false);
   let user = $state<ClientUser | null>(null);
+  let anamnesisPayload = $state<ClientAnamnesisPayload | null>(null);
   let ledger = $state<LedgerEntry[]>([]);
   let upcomingAppointments = $state<ClientAppointment[]>([]);
   let pastAppointments = $state<ClientAppointment[]>([]);
@@ -176,6 +185,7 @@
       if (data.settings) settings = data.settings;
       if (data.authenticated && data.user) {
         user = data.user;
+        anamnesisPayload = data.anamnesis || null;
         ledger = data.ledger || [];
         upcomingAppointments = data.upcomingAppointments || [];
         pastAppointments = data.pastAppointments || [];
@@ -185,6 +195,7 @@
       } else {
         sessionTimeout?.clear();
         user = null;
+        anamnesisPayload = null;
         ledger = [];
         upcomingAppointments = [];
         pastAppointments = [];
@@ -277,6 +288,7 @@
       // Logout local garantido mesmo sem conexão
     }
     user = null;
+    anamnesisPayload = null;
     ledger = [];
     upcomingAppointments = [];
     pastAppointments = [];
@@ -873,6 +885,15 @@
             {/if}
           </div>
         </section>
+
+        <!-- FICHA DE ANAMNESE (SOMENTE VISUALIZAÇÃO PARA A CLIENTE) -->
+        <AnamnesisViewer
+          anamnesis={anamnesisPayload?.data || null}
+          clientName={user.name}
+          clientPhone={user.phoneFormatted}
+          birthDate={anamnesisPayload?.birthDate || ''}
+          updatedAt={anamnesisPayload?.updatedAt || null}
+        />
 
         <!-- HISTÓRICO DE PONTOS -->
         <div class="history-section">

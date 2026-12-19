@@ -1,4 +1,8 @@
 import { json } from '@sveltejs/kit';
+import {
+  hasAnamnesisContent,
+  sanitizeAnamnesis
+} from '$lib/anamnesis';
 import { SERVICES } from '$lib/config';
 import {
   isValidIsoDate,
@@ -58,6 +62,7 @@ function serializeRecord(
   loyaltyMap?: Map<string, { pointsBalance: number; rewardsRedeemed: number }>
 ) {
   const loyalty = loyaltyMap?.get(doc.phone) || null;
+  const anamnesis = sanitizeAnamnesis(doc.anamnesis);
   return {
     id: String(doc._id),
     name: doc.name,
@@ -70,6 +75,8 @@ function serializeRecord(
       .map((id) => SERVICES[id]?.name)
       .filter(Boolean),
     notes: doc.notes || '',
+    anamnesis,
+    hasAnamnesis: hasAnamnesisContent(anamnesis),
     loyaltyPoints: loyalty ? loyalty.pointsBalance : null,
     loyaltyRedeemed: loyalty ? loyalty.rewardsRedeemed : null,
     createdAt: doc.createdAt?.toISOString?.() || null,
@@ -171,6 +178,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
     const birth = parseBirthDate(body?.birthDate);
     const services = resolveValidServiceIds(body?.services);
     const notes = sanitizeMultiline(body?.notes, 1000);
+    const anamnesis = sanitizeAnamnesis(body?.anamnesis);
 
     if (name.length < 2) {
       return json({ error: 'Informe o nome da cliente (mínimo 2 caracteres).' }, { status: 400 });
@@ -199,6 +207,7 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
       birthMonth: birth.birthMonth,
       services,
       notes,
+      anamnesis,
       createdAt: now,
       updatedAt: now
     };
@@ -212,7 +221,11 @@ export const POST: RequestHandler = async ({ request, cookies, locals }) => {
         acao: 'clientes.criar_ficha',
         ator: admin.username,
         alvo: String(insertRes.insertedId),
-        detalhes: JSON.stringify({ servicosCount: services.length, possuiNascimento: Boolean(birth.birthDate) })
+        detalhes: JSON.stringify({
+          servicosCount: services.length,
+          possuiNascimento: Boolean(birth.birthDate),
+          possuiAnamnese: hasAnamnesisContent(anamnesis)
+        })
       },
       { sentryTraceId: locals.sentryTraceId }
     );

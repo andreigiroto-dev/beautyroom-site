@@ -1,4 +1,5 @@
 import { json } from '@sveltejs/kit';
+import { hasAnamnesisContent, sanitizeAnamnesis } from '$lib/anamnesis';
 import { isValidCPF, sanitizeText } from '$lib/security';
 import {
   getAuthenticatedClient,
@@ -33,6 +34,7 @@ export const GET: RequestHandler = async ({ cookies, locals }) => {
         authenticated: false,
         user: null,
         sessionExpiresAt: null,
+        anamnesis: null,
         ledger: [],
         upcomingAppointments: [],
         pastAppointments: [],
@@ -42,16 +44,29 @@ export const GET: RequestHandler = async ({ cookies, locals }) => {
     const { user, expiresAt } = sessionAuth;
     locals.authUser = { id: String(user._id), name: user.name };
 
-    const { ledger, appointments } = await getCollections();
+    const { ledger, appointments, records } = await getCollections();
     const apptOr: Record<string, unknown>[] = [{ userId: user._id }, { clientPhone: user.phone }];
     if (user.email && !isPlaceholderEmail(user.email)) {
       apptOr.push({ clientEmail: user.email });
     }
 
-    const [entries, rawAppointments] = await Promise.all([
+    const [entries, rawAppointments, clientRecord] = await Promise.all([
       ledger.find({ userId: user._id }).sort({ createdAt: -1 }).limit(50).toArray(),
-      appointments.find({ $or: apptOr }).sort({ startAt: -1 }).limit(80).toArray()
+      appointments.find({ $or: apptOr }).sort({ startAt: -1 }).limit(80).toArray(),
+      records.findOne({ phone: user.phone })
     ]);
+
+    const parsedAnamnesis = clientRecord?.anamnesis
+      ? sanitizeAnamnesis(clientRecord.anamnesis)
+      : null;
+    const clientAnamnesis =
+      clientRecord && parsedAnamnesis && hasAnamnesisContent(parsedAnamnesis)
+        ? {
+            data: parsedAnamnesis,
+            birthDate: clientRecord.birthDate || '',
+            updatedAt: clientRecord.updatedAt?.toISOString?.() || null
+          }
+        : null;
 
     const nowMs = Date.now();
     const serializeAppt = (a: (typeof rawAppointments)[number]) => ({
@@ -83,6 +98,7 @@ export const GET: RequestHandler = async ({ cookies, locals }) => {
       authenticated: true,
       user: serializeClient(user),
       sessionExpiresAt: expiresAt.toISOString(),
+      anamnesis: clientAnamnesis,
       settings: publicSettings,
       upcomingAppointments,
       pastAppointments,

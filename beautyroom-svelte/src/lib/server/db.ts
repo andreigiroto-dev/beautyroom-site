@@ -1,4 +1,5 @@
 import { MongoClient, type Collection, type Db, type ObjectId } from 'mongodb';
+import type { AnamnesisData } from '$lib/anamnesis';
 import { readSecret } from './secrets';
 
 export interface UserDoc {
@@ -72,6 +73,7 @@ export interface ClientRecordDoc {
   birthMonth: number | null;
   services: string[];
   notes: string;
+  anamnesis?: AnamnesisData;
   createdAt: Date;
   updatedAt: Date;
 }
