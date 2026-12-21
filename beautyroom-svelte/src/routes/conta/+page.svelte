@@ -3,8 +3,22 @@
   import { Eye, EyeOff } from 'lucide-svelte';
   import type { AnamnesisData } from '$lib/anamnesis';
   import AnamnesisViewer from '$lib/components/AnamnesisViewer.svelte';
+  import {
+    DEFAULT_MODALITIES_CONFIG,
+    LOYALTY_MODALITY_KEYS,
+    LOYALTY_MODALITY_META,
+    normalizeModalitiesConfig,
+    type LoyaltyModalitiesConfig,
+    type LoyaltyModality
+  } from '$lib/loyalty';
   import { PIX_CONFIG } from '$lib/config';
   import { createSessionTimeout, type SessionTimeoutController } from '$lib/sessionTimer';
+
+  interface ModalityBalance {
+    balance: number;
+    lifetime: number;
+    redeemed: number;
+  }
 
   interface ClientUser {
     id: string;
@@ -16,11 +30,13 @@
     pointsBalance: number;
     lifetimePoints: number;
     rewardsRedeemed: number;
+    modalities?: Record<LoyaltyModality, ModalityBalance>;
     createdAt: string | null;
   }
 
   interface LedgerEntry {
     id: string;
+    modality?: LoyaltyModality;
     type: 'earn' | 'redeem' | 'adjust';
     delta: number;
     balanceAfter: number;
@@ -49,6 +65,7 @@
     rewardTitle: string;
     rewardDescription: string;
     isActive: boolean;
+    modalities: LoyaltyModalitiesConfig;
   }
 
   interface ClientAnamnesisPayload {
@@ -69,8 +86,10 @@
     rewardTitle: '1 procedimento brinde especial',
     rewardDescription:
       'A cada 10 procedimentos concluídos no Beauty Room, você ganha 1 procedimento brinde definido pelo estúdio.',
-    isActive: true
+    isActive: true,
+    modalities: normalizeModalitiesConfig({ modalities: DEFAULT_MODALITIES_CONFIG })
   });
+  let activeModality = $state<LoyaltyModality>('attendance');
 
   // Tabs de autenticação
   let authTab = $state<'login' | 'register'>('login');
@@ -102,8 +121,27 @@
   let showNewPassword = $state(false);
   let profileSaving = $state(false);
 
-  let stampsTotal = $derived(Math.max(3, settings.pointsPerReward || 10));
-  let currentPoints = $derived(user?.pointsBalance ?? 0);
+  function getUserModality(mod: LoyaltyModality): ModalityBalance {
+    if (user?.modalities?.[mod]) return user.modalities[mod];
+    if (mod === 'attendance') {
+      return {
+        balance: user?.pointsBalance ?? 0,
+        lifetime: user?.lifetimePoints ?? 0,
+        redeemed: user?.rewardsRedeemed ?? 0
+      };
+    }
+    return { balance: 0, lifetime: 0, redeemed: 0 };
+  }
+
+  function getModRule(mod: LoyaltyModality) {
+    return settings.modalities?.[mod] || DEFAULT_MODALITIES_CONFIG[mod];
+  }
+
+  let activeModMeta = $derived(LOYALTY_MODALITY_META[activeModality]);
+  let activeModRule = $derived(getModRule(activeModality));
+  let activeModBal = $derived(getUserModality(activeModality));
+  let stampsTotal = $derived(Math.max(1, activeModRule.pointsPerReward || 5));
+  let currentPoints = $derived(activeModBal.balance);
   let filledInCard = $derived(Math.min(stampsTotal, currentPoints));
   let readyRewardsCount = $derived(Math.floor(currentPoints / stampsTotal));
   let missingPoints = $derived(
@@ -114,7 +152,7 @@
   );
 
   let whatsappRewardUrl = $derived.by(() => {
-    const msg = `Olá Thais! Acabei de completar ${stampsTotal} pontos no Clube Fidelidade do Beauty Room (${user?.name || ''}) e gostaria de agendar o meu prêmio: ${settings.rewardTitle}!`;
+    const msg = `Olá Thais! Acabei de completar ${stampsTotal} pontos no cartão de ${activeModMeta.label} do Clube Fidelidade Beauty Room (${user?.name || ''}) e gostaria de resgatar meu prêmio: ${activeModRule.rewardTitle}!`;
     return `https://api.whatsapp.com/send?phone=${PIX_CONFIG.whatsappPhone}&text=${encodeURIComponent(msg)}`;
   });
 
@@ -182,7 +220,12 @@
       const res = await fetch('/api/auth/me');
       const data = await res.json();
       dbUnavailable = Boolean(data.dbUnavailable);
-      if (data.settings) settings = data.settings;
+      if (data.settings) {
+        settings = {
+          ...data.settings,
+          modalities: normalizeModalitiesConfig(data.settings)
+        };
+      }
       if (data.authenticated && data.user) {
         user = data.user;
         anamnesisPayload = data.anamnesis || null;
@@ -716,13 +759,40 @@
           </form>
         {/if}
 
+        <!-- SELETOR DAS 3 MODALIDADES DO CLUBE FIDELIDADE -->
+        <div class="modality-tabs" role="tablist" aria-label="Modalidades do Clube Fidelidade">
+          {#each LOYALTY_MODALITY_KEYS as modKey}
+            {@const meta = LOYALTY_MODALITY_META[modKey]}
+            {@const rule = getModRule(modKey)}
+            {@const bal = getUserModality(modKey)}
+            {@const isReady = bal.balance >= rule.pointsPerReward}
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeModality === modKey}
+              class="mod-tab-btn {activeModality === modKey ? 'active' : ''} {isReady ? 'ready' : ''}"
+              onclick={() => (activeModality = modKey)}
+            >
+              <span class="mod-tab-top">
+                <span>{meta.icon} {meta.label}</span>
+                {#if isReady}
+                  <span class="mod-tab-gift" title="Prêmio disponível!">🎁</span>
+                {/if}
+              </span>
+              <span class="mod-tab-score">
+                <strong>{bal.balance}</strong> / {rule.pointsPerReward} pts
+              </span>
+            </button>
+          {/each}
+        </div>
+
         {#if readyRewardsCount > 0}
           <div class="reward-unlocked-banner">
             <div>
-              <span class="unlocked-tag">🎉 PRÊMIO DESBLOQUEADO</span>
+              <span class="unlocked-tag">🎉 PRÊMIO DESBLOQUEADO · {activeModMeta.label.toUpperCase()}</span>
               <h2>Você tem {readyRewardsCount} prêmio{readyRewardsCount > 1 ? 's' : ''} disponível{readyRewardsCount > 1 ? 'eis' : ''}!</h2>
               <p>
-                <strong>{settings.rewardTitle}</strong> — avise a Thais pelo WhatsApp para agendar seu atendimento brinde e dar baixa no cartão.
+                <strong>{activeModRule.rewardTitle}</strong> — avise a Thais pelo WhatsApp para resgatar seu brinde e dar baixa no cartão.
               </p>
             </div>
             <a href={whatsappRewardUrl} target="_blank" rel="noopener noreferrer" class="btn-whatsapp">
@@ -731,11 +801,11 @@
           </div>
         {/if}
 
-        <!-- CARTÃO FIDELIDADE DE 10 SELOS -->
+        <!-- CARTÃO FIDELIDADE DA MODALIDADE SELECIONADA -->
         <div class="loyalty-card">
           <div class="loyalty-card-header">
             <div>
-              <span class="card-brand">BEAUTY ROOM · CARTÃO FIDELIDADE</span>
+              <span class="card-brand">BEAUTY ROOM · {activeModMeta.icon} {activeModMeta.label.toUpperCase()}</span>
               <h2>{currentPoints} <small>/ {stampsTotal} pontos</small></h2>
             </div>
             <div class="card-goal-pill">
@@ -772,12 +842,12 @@
 
           <div class="loyalty-card-footer">
             <div>
-              <strong>Prêmio ao completar {stampsTotal} pontos:</strong> {settings.rewardTitle}
-              <p class="footer-rule">{settings.rewardDescription}</p>
+              <strong>Prêmio ao completar {stampsTotal} pontos:</strong> {activeModRule.rewardTitle}
+              <p class="footer-rule">{activeModRule.rewardDescription}</p>
             </div>
             <div class="mini-stats">
-              <span>Total acumulado: <strong>{user.lifetimePoints}</strong></span>
-              <span>Prêmios resgatados: <strong>{user.rewardsRedeemed}</strong></span>
+              <span>Total acumulado: <strong>{activeModBal.lifetime}</strong></span>
+              <span>Prêmios resgatados: <strong>{activeModBal.redeemed}</strong></span>
             </div>
           </div>
         </div>
@@ -908,9 +978,13 @@
           {:else}
             <div class="history-list">
               {#each ledger as item (item.id)}
+                {@const itemMod = LOYALTY_MODALITY_META[item.modality || 'attendance']}
                 <div class="history-item">
                   <div class="history-info">
-                    <span class="history-title">{item.serviceName}</span>
+                    <span class="history-title">
+                      <span class="history-mod-pill">{itemMod.icon} {itemMod.shortLabel}</span>
+                      {item.serviceName}
+                    </span>
                     <span class="history-meta">
                       {formatDateBR(item.createdAt)}
                       {#if item.note}
@@ -1184,6 +1258,67 @@
   .password-toggle-btn:hover {
     color: var(--espresso);
     background: rgba(62, 42, 32, 0.06);
+  }
+
+  /* Abas das 3 Modalidades no /conta */
+  .modality-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .mod-tab-btn {
+    border: 1px solid rgba(62, 42, 32, 0.16);
+    background: #fffcf7;
+    color: var(--espresso);
+    border-radius: 14px;
+    padding: 13px 15px;
+    text-align: left;
+    display: grid;
+    gap: 5px;
+    cursor: pointer;
+    transition: all 0.2s;
+  }
+  .mod-tab-btn:hover {
+    border-color: var(--gold);
+    background: #fff8ee;
+  }
+  .mod-tab-btn.active {
+    background: var(--espresso);
+    border-color: var(--espresso);
+    color: var(--ivory);
+    box-shadow: 0 8px 20px rgba(62, 42, 32, 0.18);
+  }
+  .mod-tab-btn.ready:not(.active) {
+    border-color: rgba(47, 125, 71, 0.5);
+    background: #f0faf2;
+  }
+  .mod-tab-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .mod-tab-score {
+    font-size: 12px;
+    opacity: 0.85;
+  }
+  .history-mod-pill {
+    display: inline-block;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: #f3e6d6;
+    color: #5c2e0e;
+    margin-right: 6px;
+    vertical-align: middle;
+  }
+  @media (max-width: 700px) {
+    .modality-tabs {
+      grid-template-columns: 1fr;
+    }
   }
 
   .btn-primary {

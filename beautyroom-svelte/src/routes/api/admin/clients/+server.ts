@@ -40,8 +40,22 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
       recordFilter.$or = recOr;
     }
 
+    const attGoal = settings.modalities.attendance.pointsPerReward;
+    const refGoal = settings.modalities.referral.pointsPerReward;
+    const socGoal = settings.modalities.social.pointsPerReward;
+
     if (onlyReady) {
-      filter.pointsBalance = { $gte: settings.pointsPerReward };
+      const readyOr: Record<string, unknown>[] = [
+        { pointsBalance: { $gte: attGoal } },
+        { referralPointsBalance: { $gte: refGoal } },
+        { socialPointsBalance: { $gte: socGoal } }
+      ];
+      if (filter.$or) {
+        filter.$and = [{ $or: filter.$or }, { $or: readyOr }];
+        delete filter.$or;
+      } else {
+        filter.$or = readyOr;
+      }
     }
 
     const [clientDocs, allStatsAgg, allUserPhones, studioRecords] = await Promise.all([
@@ -58,10 +72,38 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
               _id: null,
               totalClients: { $sum: 1 },
               readyToRedeem: {
-                $sum: { $cond: [{ $gte: ['$pointsBalance', settings.pointsPerReward] }, 1, 0] }
+                $sum: {
+                  $cond: [
+                    {
+                      $or: [
+                        { $gte: [{ $ifNull: ['$pointsBalance', 0] }, attGoal] },
+                        { $gte: [{ $ifNull: ['$referralPointsBalance', 0] }, refGoal] },
+                        { $gte: [{ $ifNull: ['$socialPointsBalance', 0] }, socGoal] }
+                      ]
+                    },
+                    1,
+                    0
+                  ]
+                }
               },
-              totalLifetimePoints: { $sum: { $ifNull: ['$lifetimePoints', 0] } },
-              totalRewardsRedeemed: { $sum: { $ifNull: ['$rewardsRedeemed', 0] } }
+              totalLifetimePoints: {
+                $sum: {
+                  $add: [
+                    { $ifNull: ['$lifetimePoints', 0] },
+                    { $ifNull: ['$referralLifetimePoints', 0] },
+                    { $ifNull: ['$socialLifetimePoints', 0] }
+                  ]
+                }
+              },
+              totalRewardsRedeemed: {
+                $sum: {
+                  $add: [
+                    { $ifNull: ['$rewardsRedeemed', 0] },
+                    { $ifNull: ['$referralRewardsRedeemed', 0] },
+                    { $ifNull: ['$socialRewardsRedeemed', 0] }
+                  ]
+                }
+              }
             }
           }
         ])
@@ -99,6 +141,7 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
       if (list.length < 15) {
         list.push({
           id: String(entry._id),
+          modality: entry.modality || 'attendance',
           type: entry.type,
           delta: entry.delta,
           balanceAfter: entry.balanceAfter,
@@ -125,7 +168,8 @@ export const GET: RequestHandler = async ({ url, cookies }) => {
         pointsPerReward: settings.pointsPerReward,
         rewardTitle: settings.rewardTitle,
         rewardDescription: settings.rewardDescription,
-        isActive: settings.isActive
+        isActive: settings.isActive,
+        modalities: settings.modalities
       },
       clients: clientDocs.map((doc) => ({
         ...serializeClient(doc),

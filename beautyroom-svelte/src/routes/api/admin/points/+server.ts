@@ -1,6 +1,11 @@
 import { json } from '@sveltejs/kit';
 import { ObjectId } from 'mongodb';
 import { SERVICES } from '$lib/config';
+import {
+  getModalityUserFields,
+  LOYALTY_MODALITY_META,
+  parseLoyaltyModality
+} from '$lib/loyalty';
 import { sanitizeText } from '$lib/security';
 import { getAuthenticatedAdmin, serializeClient } from '$lib/server/auth';
 import { DatabaseUnavailableError, getCollections } from '$lib/server/db';
@@ -16,6 +21,9 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
     const body = await request.json();
     const rawUserId = typeof body?.userId === 'string' ? body.userId.trim() : '';
     const rawRecordId = typeof body?.recordId === 'string' ? body.recordId.trim() : '';
+    const modality = parseLoyaltyModality(body?.modality);
+    const modalityMeta = LOYALTY_MODALITY_META[modality];
+    const modalityFields = getModalityUserFields(modality);
 
     const delta = Number(body?.delta ?? 1);
     if (!Number.isInteger(delta) || delta === 0 || delta < -20 || delta > 20) {
@@ -27,7 +35,9 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 
     const rawServiceId = typeof body?.serviceId === 'string' ? body.serviceId.trim() : '';
     const knownService =
-      rawServiceId && Object.prototype.hasOwnProperty.call(SERVICES, rawServiceId)
+      modality === 'attendance' &&
+      rawServiceId &&
+      Object.prototype.hasOwnProperty.call(SERVICES, rawServiceId)
         ? SERVICES[rawServiceId]
         : null;
 
@@ -35,7 +45,7 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
     const serviceName =
       knownService?.name ||
       customServiceName ||
-      (delta > 0 ? 'Procedimento concluído no estúdio' : 'Ajuste manual de pontos');
+      (delta > 0 ? modalityMeta.defaultActionLabel : `Ajuste manual (${modalityMeta.shortLabel})`);
     const note = sanitizeText(body?.note, 180);
 
     const { users, ledger, records } = await getCollections();
@@ -78,6 +88,12 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
           pointsBalance: 0,
           lifetimePoints: 0,
           rewardsRedeemed: 0,
+          referralPointsBalance: 0,
+          referralLifetimePoints: 0,
+          referralRewardsRedeemed: 0,
+          socialPointsBalance: 0,
+          socialLifetimePoints: 0,
+          socialRewardsRedeemed: 0,
           createdAt: now,
           updatedAt: now
         });
@@ -89,12 +105,12 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 
     const filter: Record<string, unknown> = { _id: userId };
     if (delta < 0) {
-      filter.pointsBalance = { $gte: Math.abs(delta) };
+      filter[modalityFields.balance] = { $gte: Math.abs(delta) };
     }
 
-    const incFields: Record<string, number> = { pointsBalance: delta };
+    const incFields: Record<string, number> = { [modalityFields.balance]: delta };
     if (delta > 0) {
-      incFields.lifetimePoints = delta;
+      incFields[modalityFields.lifetime] = delta;
     }
 
     const updatedUser = await users.findOneAndUpdate(
@@ -111,18 +127,20 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
         {
           error:
             delta < 0
-              ? 'Saldo insuficiente para remover esta quantidade de pontos.'
+              ? `Saldo insuficiente em ${modalityMeta.label} para remover esta quantidade de pontos.`
               : 'Cliente não encontrada.'
         },
         { status: 400 }
       );
     }
 
+    const updatedBalance = Number(updatedUser[modalityFields.balance] ?? 0);
     const ledgerEntry = {
       userId,
+      modality,
       type: delta > 0 ? ('earn' as const) : ('adjust' as const),
       delta,
-      balanceAfter: updatedUser.pointsBalance,
+      balanceAfter: updatedBalance,
       serviceId: knownService?.id || null,
       serviceName,
       note,

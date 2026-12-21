@@ -25,7 +25,8 @@ export const GET: RequestHandler = async ({ cookies, locals }) => {
       pointsPerReward: settings.pointsPerReward,
       rewardTitle: settings.rewardTitle,
       rewardDescription: settings.rewardDescription,
-      isActive: settings.isActive
+      isActive: settings.isActive,
+      modalities: settings.modalities
     };
 
     const sessionAuth = await getAuthenticatedClientSession(cookies);
@@ -104,6 +105,7 @@ export const GET: RequestHandler = async ({ cookies, locals }) => {
       pastAppointments,
       ledger: entries.map((item) => ({
         id: String(item._id),
+        modality: item.modality || 'attendance',
         type: item.type,
         delta: item.delta,
         balanceAfter: item.balanceAfter,

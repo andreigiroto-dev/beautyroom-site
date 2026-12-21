@@ -270,6 +270,16 @@ export function isPlaceholderEmail(email: string): boolean {
 
 export function serializeClient(user: UserDoc) {
   const hasWebAccount = Boolean(user.passwordHash);
+  const attendanceBalance = user.pointsBalance ?? 0;
+  const attendanceLifetime = user.lifetimePoints ?? 0;
+  const attendanceRedeemed = user.rewardsRedeemed ?? 0;
+  const referralBalance = user.referralPointsBalance ?? 0;
+  const referralLifetime = user.referralLifetimePoints ?? 0;
+  const referralRedeemed = user.referralRewardsRedeemed ?? 0;
+  const socialBalance = user.socialPointsBalance ?? 0;
+  const socialLifetime = user.socialLifetimePoints ?? 0;
+  const socialRedeemed = user.socialRewardsRedeemed ?? 0;
+
   return {
     id: String(user._id),
     name: user.name,
@@ -278,9 +288,26 @@ export function serializeClient(user: UserDoc) {
     phoneFormatted: formatPhoneBR(user.phone),
     cpf: user.cpf || '',
     hasWebAccount,
-    pointsBalance: user.pointsBalance ?? 0,
-    lifetimePoints: user.lifetimePoints ?? 0,
-    rewardsRedeemed: user.rewardsRedeemed ?? 0,
+    pointsBalance: attendanceBalance,
+    lifetimePoints: attendanceLifetime,
+    rewardsRedeemed: attendanceRedeemed,
+    modalities: {
+      attendance: {
+        balance: attendanceBalance,
+        lifetime: attendanceLifetime,
+        redeemed: attendanceRedeemed
+      },
+      referral: {
+        balance: referralBalance,
+        lifetime: referralLifetime,
+        redeemed: referralRedeemed
+      },
+      social: {
+        balance: socialBalance,
+        lifetime: socialLifetime,
+        redeemed: socialRedeemed
+      }
+    },
     createdAt: user.createdAt?.toISOString?.() || null
   };
 }

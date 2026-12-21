@@ -1,5 +1,11 @@
 import { MongoClient, type Collection, type Db, type ObjectId } from 'mongodb';
 import type { AnamnesisData } from '$lib/anamnesis';
+import {
+  DEFAULT_MODALITIES_CONFIG,
+  normalizeModalitiesConfig,
+  type LoyaltyModalitiesConfig,
+  type LoyaltyModality
+} from '$lib/loyalty';
 import { readSecret } from './secrets';
 
 export interface UserDoc {
@@ -12,6 +18,12 @@ export interface UserDoc {
   pointsBalance: number;
   lifetimePoints: number;
   rewardsRedeemed: number;
+  referralPointsBalance?: number;
+  referralLifetimePoints?: number;
+  referralRewardsRedeemed?: number;
+  socialPointsBalance?: number;
+  socialLifetimePoints?: number;
+  socialRewardsRedeemed?: number;
   createdAt: Date;
   updatedAt: Date;
   lastLoginAt?: Date;
@@ -30,6 +42,7 @@ export interface SessionDoc {
 export interface PointLedgerDoc {
   _id?: ObjectId;
   userId: ObjectId;
+  modality?: LoyaltyModality;
   type: 'earn' | 'redeem' | 'adjust';
   delta: number;
   balanceAfter: number;
@@ -62,6 +75,7 @@ export interface LoyaltySettingsDoc {
   rewardTitle: string;
   rewardDescription: string;
   isActive: boolean;
+  modalities?: LoyaltyModalitiesConfig;
   updatedAt: Date;
 }
 
@@ -100,12 +114,14 @@ export interface AppointmentDoc {
   updatedAt: Date;
 }
 
-export const DEFAULT_LOYALTY_SETTINGS: Omit<LoyaltySettingsDoc, '_id' | 'updatedAt'> = {
-  pointsPerReward: 10,
-  rewardTitle: '1 procedimento brinde especial',
-  rewardDescription:
-    'A cada 10 procedimentos concluídos no Beauty Room, você ganha 1 procedimento brinde (procedimento oficial definido pelo estúdio).',
-  isActive: true
+export const DEFAULT_LOYALTY_SETTINGS: Omit<LoyaltySettingsDoc, '_id' | 'updatedAt'> & {
+  modalities: LoyaltyModalitiesConfig;
+} = {
+  pointsPerReward: DEFAULT_MODALITIES_CONFIG.attendance.pointsPerReward,
+  rewardTitle: DEFAULT_MODALITIES_CONFIG.attendance.rewardTitle,
+  rewardDescription: DEFAULT_MODALITIES_CONFIG.attendance.rewardDescription,
+  isActive: true,
+  modalities: DEFAULT_MODALITIES_CONFIG
 };
 
 export class DatabaseUnavailableError extends Error {
@@ -245,12 +261,24 @@ export async function getCollections(): Promise<{
   };
 }
 
-export async function getLoyaltySettings(): Promise<LoyaltySettingsDoc> {
+export async function getLoyaltySettings(): Promise<
+  LoyaltySettingsDoc & { modalities: LoyaltyModalitiesConfig }
+> {
   const { settings } = await getCollections();
   const existing = await settings.findOne({ _id: 'default' });
-  if (existing) return existing;
+  if (existing) {
+    const modalities = normalizeModalitiesConfig(existing);
+    return {
+      ...existing,
+      pointsPerReward: modalities.attendance.pointsPerReward,
+      rewardTitle: modalities.attendance.rewardTitle,
+      rewardDescription: modalities.attendance.rewardDescription,
+      isActive: modalities.attendance.isActive,
+      modalities
+    };
+  }
 
-  const doc: LoyaltySettingsDoc = {
+  const doc: LoyaltySettingsDoc & { modalities: LoyaltyModalitiesConfig } = {
     _id: 'default',
     ...DEFAULT_LOYALTY_SETTINGS,
     updatedAt: new Date()

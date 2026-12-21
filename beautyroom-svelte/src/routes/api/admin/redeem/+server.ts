@@ -1,5 +1,10 @@
 import { json } from '@sveltejs/kit';
 import { ObjectId } from 'mongodb';
+import {
+  getModalityUserFields,
+  LOYALTY_MODALITY_META,
+  parseLoyaltyModality
+} from '$lib/loyalty';
 import { sanitizeText } from '$lib/security';
 import { getAuthenticatedAdmin, serializeClient } from '$lib/server/auth';
 import { DatabaseUnavailableError, getCollections, getLoyaltySettings } from '$lib/server/db';
@@ -18,24 +23,34 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
       return json({ error: 'Cliente inválido.' }, { status: 400 });
     }
 
+    const modality = parseLoyaltyModality(body?.modality);
+    const modalityMeta = LOYALTY_MODALITY_META[modality];
+    const modalityFields = getModalityUserFields(modality);
+
     const [{ users, ledger }, settings] = await Promise.all([
       getCollections(),
       getLoyaltySettings()
     ]);
 
-    const cost = settings.pointsPerReward;
+    const modalityCfg = settings.modalities[modality];
+    const cost = modalityCfg.pointsPerReward;
     const rewardLabel =
-      sanitizeText(body?.rewardName, 120) || settings.rewardTitle || 'Procedimento Brinde (Fidelidade)';
+      sanitizeText(body?.rewardName, 120) ||
+      modalityCfg.rewardTitle ||
+      `Brinde (${modalityMeta.label})`;
     const note = sanitizeText(body?.note, 180);
 
     const userId = new ObjectId(rawUserId);
     const now = new Date();
 
-    // Operação atômica: só desconta se o saldo atual for >= cost (evita resgate duplicado)
+    // Operação atômica: só desconta se o saldo da modalidade for >= cost (evita resgate duplicado)
     const updatedUser = await users.findOneAndUpdate(
-      { _id: userId, pointsBalance: { $gte: cost } },
+      { _id: userId, [modalityFields.balance]: { $gte: cost } },
       {
-        $inc: { pointsBalance: -cost, rewardsRedeemed: 1 },
+        $inc: {
+          [modalityFields.balance]: -cost,
+          [modalityFields.redeemed]: 1
+        },
         $set: { updatedAt: now }
       },
       { returnDocument: 'after' }
@@ -43,18 +58,22 @@ export const POST: RequestHandler = async ({ request, cookies }) => {
 
     if (!updatedUser) {
       return json(
-        { error: `A cliente ainda não possui ${cost} pontos disponíveis para resgate.` },
+        {
+          error: `A cliente ainda não possui ${cost} pontos disponíveis em ${modalityMeta.label} para resgate.`
+        },
         { status: 400 }
       );
     }
 
+    const updatedBalance = Number(updatedUser[modalityFields.balance] ?? 0);
     const ledgerEntry = {
       userId,
+      modality,
       type: 'redeem' as const,
       delta: -cost,
-      balanceAfter: updatedUser.pointsBalance,
+      balanceAfter: updatedBalance,
       serviceId: null,
-      serviceName: `Resgate: ${rewardLabel}`,
+      serviceName: `Resgate (${modalityMeta.shortLabel}): ${rewardLabel}`,
       note,
       createdAt: now,
       createdBy: admin.username

@@ -7,17 +7,32 @@
     type AnamnesisData
   } from '$lib/anamnesis';
   import AnamnesisEditor from '$lib/components/AnamnesisEditor.svelte';
+  import {
+    DEFAULT_MODALITIES_CONFIG,
+    LOYALTY_MODALITY_KEYS,
+    LOYALTY_MODALITY_META,
+    normalizeModalitiesConfig,
+    type LoyaltyModalitiesConfig,
+    type LoyaltyModality
+  } from '$lib/loyalty';
   import { CATEGORIES, SERVICES } from '$lib/config';
   import { createSessionTimeout, type SessionTimeoutController } from '$lib/sessionTimer';
 
   interface HistoryItem {
     id: string;
+    modality?: LoyaltyModality;
     type: 'earn' | 'redeem' | 'adjust';
     delta: number;
     balanceAfter: number;
     serviceName: string;
     note: string;
     createdAt: string;
+  }
+
+  interface ModalityBalance {
+    balance: number;
+    lifetime: number;
+    redeemed: number;
   }
 
   interface AdminClient {
@@ -31,6 +46,7 @@
     pointsBalance: number;
     lifetimePoints: number;
     rewardsRedeemed: number;
+    modalities?: Record<LoyaltyModality, ModalityBalance>;
     createdAt: string | null;
     history: HistoryItem[];
   }
@@ -48,6 +64,7 @@
     name: string;
     phoneFormatted: string;
     pointsBalance: number;
+    modalities?: Record<LoyaltyModality, ModalityBalance>;
     hasWebAccount: boolean;
   }
 
@@ -74,6 +91,7 @@
     rewardTitle: string;
     rewardDescription: string;
     isActive: boolean;
+    modalities: LoyaltyModalitiesConfig;
   }
 
   const serviceOptions = Object.values(SERVICES);
@@ -207,19 +225,35 @@
     pointsPerReward: 10,
     rewardTitle: '1 procedimento brinde especial',
     rewardDescription: '',
-    isActive: true
+    isActive: true,
+    modalities: normalizeModalitiesConfig(DEFAULT_MODALITIES_CONFIG ? { modalities: DEFAULT_MODALITIES_CONFIG } : undefined)
   });
   let clients = $state<AdminClient[]>([]);
   let unlinkedRecords = $state<UnlinkedRecord[]>([]);
 
-  // Painel de Lançamento Rápido de Pontos (pesquisa + seleção livre de cliente + pontos livres)
+  // Painel de Lançamento Rápido de Pontos (pesquisa + seleção livre de cliente + 3 modalidades + pontos livres)
   let quickSearch = $state('');
   let quickTarget = $state<QuickPointTarget | null>(null);
+  let quickModality = $state<LoyaltyModality>('attendance');
   let quickPoints = $state(1);
   let quickServiceId = $state('whatsapp-direto');
   let quickCustomName = $state('');
   let quickNote = $state('');
   let quickSubmitting = $state(false);
+
+  function getClientModality(client: AdminClient | QuickPointTarget, mod: LoyaltyModality): ModalityBalance {
+    if (client.modalities && client.modalities[mod]) {
+      return client.modalities[mod];
+    }
+    if (mod === 'attendance') {
+      return { balance: client.pointsBalance ?? 0, lifetime: 0, redeemed: 0 };
+    }
+    return { balance: 0, lifetime: 0, redeemed: 0 };
+  }
+
+  function getModalityConfig(mod: LoyaltyModality) {
+    return settings.modalities?.[mod] || DEFAULT_MODALITIES_CONFIG[mod];
+  }
 
   let quickCandidates = $derived.by(() => {
     const q = quickSearch.trim().toLowerCase();
@@ -231,6 +265,7 @@
         name: c.name,
         phoneFormatted: c.phoneFormatted,
         pointsBalance: c.pointsBalance,
+        modalities: c.modalities,
         hasWebAccount: c.hasWebAccount !== false
       })),
       ...unlinkedRecords.map((r) => ({
@@ -254,6 +289,7 @@
   });
 
   let awardingClient = $state<AdminClient | null>(null);
+  let awardModality = $state<LoyaltyModality>('attendance');
   let awardDelta = $state(1);
   let awardServiceId = $state('cilios-tradicionais');
   let awardCustomName = $state('');
@@ -261,9 +297,9 @@
   let actionBusyId = $state<string | null>(null);
   let expandedHistoryId = $state<string | null>(null);
 
-  let cfgPoints = $state(10);
-  let cfgTitle = $state('');
-  let cfgDesc = $state('');
+  let cfgModalities = $state<LoyaltyModalitiesConfig>(
+    normalizeModalitiesConfig({ modalities: DEFAULT_MODALITIES_CONFIG })
+  );
   let cfgSaving = $state(false);
 
   function formatPhoneMask(val: string): string {
@@ -880,12 +916,18 @@
         return;
       }
       stats = data.stats;
-      settings = data.settings;
+      const normMods = normalizeModalitiesConfig(data.settings);
+      settings = {
+        ...data.settings,
+        modalities: normMods
+      };
       clients = data.clients || [];
       unlinkedRecords = data.unlinkedRecords || [];
-      cfgPoints = settings.pointsPerReward;
-      cfgTitle = settings.rewardTitle;
-      cfgDesc = settings.rewardDescription;
+      cfgModalities = {
+        attendance: { ...normMods.attendance },
+        referral: { ...normMods.referral },
+        social: { ...normMods.social }
+      };
     } catch {
       feedback = { type: 'error', text: 'Erro de rede ao buscar clientes.' };
     } finally {
@@ -893,9 +935,10 @@
     }
   }
 
-  function openAwardModal(client: AdminClient) {
+  function openAwardModal(client: AdminClient, mod: LoyaltyModality = 'attendance') {
     awardingClient = client;
-    awardDelta = 1;
+    awardModality = mod;
+    awardDelta = getModalityConfig(mod).defaultPointsPerAction || 1;
     awardServiceId = 'cilios-tradicionais';
     awardCustomName = '';
     awardNote = '';
@@ -917,16 +960,24 @@
     quickSubmitting = true;
     feedback = null;
     try {
+      const modMeta = LOYALTY_MODALITY_META[quickModality];
       const payload: Record<string, unknown> = {
+        modality: quickModality,
         delta: pts,
         serviceId:
-          quickServiceId === 'outro' || quickServiceId === 'whatsapp-direto' ? '' : quickServiceId,
+          quickModality === 'attendance' &&
+          quickServiceId !== 'outro' &&
+          quickServiceId !== 'whatsapp-direto'
+            ? quickServiceId
+            : '',
         serviceName:
-          quickServiceId === 'outro'
-            ? quickCustomName
-            : quickServiceId === 'whatsapp-direto'
-              ? 'Atendimento direto (WhatsApp / Estúdio)'
-              : '',
+          quickModality === 'attendance'
+            ? quickServiceId === 'outro'
+              ? quickCustomName
+              : quickServiceId === 'whatsapp-direto'
+                ? 'Atendimento direto (WhatsApp / Estúdio)'
+                : ''
+            : quickCustomName.trim() || modMeta.defaultActionLabel,
         note: quickNote
       };
       if (quickTarget.kind === 'user') {
@@ -945,13 +996,14 @@
         feedback = { type: 'error', text: data.error || 'Erro ao lançar pontos.' };
         return;
       }
+      const newBal = data.client?.modalities?.[quickModality]?.balance ?? data.client?.pointsBalance ?? 0;
       feedback = {
         type: 'success',
-        text: `+${pts} ponto${pts === 1 ? '' : 's'} lançado${pts === 1 ? '' : 's'} para ${quickTarget.name} (novo saldo: ${data.client.pointsBalance} pts)!`
+        text: `+${pts} ponto${pts === 1 ? '' : 's'} em ${modMeta.label} lançado${pts === 1 ? '' : 's'} para ${quickTarget.name} (novo saldo: ${newBal} pts)!`
       };
       quickTarget = null;
       quickSearch = '';
-      quickPoints = 1;
+      quickPoints = getModalityConfig(quickModality).defaultPointsPerAction || 1;
       quickCustomName = '';
       quickNote = '';
       await Promise.all([fetchClients(), fetchRecords()]);
@@ -973,20 +1025,28 @@
     actionBusyId = awardingClient.id;
     feedback = null;
     try {
+      const modMeta = LOYALTY_MODALITY_META[awardModality];
       const res = await fetch('/api/admin/points', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userId: awardingClient.id,
+          modality: awardModality,
           delta: pts,
           serviceId:
-            awardServiceId === 'outro' || awardServiceId === 'whatsapp-direto' ? '' : awardServiceId,
+            awardModality === 'attendance' &&
+            awardServiceId !== 'outro' &&
+            awardServiceId !== 'whatsapp-direto'
+              ? awardServiceId
+              : '',
           serviceName:
-            awardServiceId === 'outro'
-              ? awardCustomName
-              : awardServiceId === 'whatsapp-direto'
-                ? 'Atendimento direto (WhatsApp / Estúdio)'
-                : '',
+            awardModality === 'attendance'
+              ? awardServiceId === 'outro'
+                ? awardCustomName
+                : awardServiceId === 'whatsapp-direto'
+                  ? 'Atendimento direto (WhatsApp / Estúdio)'
+                  : ''
+              : awardCustomName.trim() || modMeta.defaultActionLabel,
           note: awardNote
         })
       });
@@ -995,9 +1055,10 @@
         feedback = { type: 'error', text: data.error || 'Erro ao adicionar ponto.' };
         return;
       }
+      const newBal = data.client?.modalities?.[awardModality]?.balance ?? data.client?.pointsBalance ?? 0;
       feedback = {
         type: 'success',
-        text: `+${pts} ponto${pts === 1 ? '' : 's'} creditado${pts === 1 ? '' : 's'} para ${awardingClient.name} (novo saldo: ${data.client.pointsBalance} pts).`
+        text: `+${pts} ponto${pts === 1 ? '' : 's'} em ${modMeta.label} creditado${pts === 1 ? '' : 's'} para ${awardingClient.name} (novo saldo: ${newBal} pts).`
       };
       awardingClient = null;
       await fetchClients();
@@ -1008,9 +1069,11 @@
     }
   }
 
-  async function handleQuickSubtract(client: AdminClient) {
-    if (client.pointsBalance <= 0) return;
-    if (!confirm(`Remover 1 ponto de ${client.name} (ajuste manual)?`)) return;
+  async function handleQuickSubtract(client: AdminClient, mod: LoyaltyModality = 'attendance') {
+    const modBal = getClientModality(client, mod).balance;
+    const modMeta = LOYALTY_MODALITY_META[mod];
+    if (modBal <= 0) return;
+    if (!confirm(`Remover 1 ponto de ${modMeta.label} de ${client.name} (ajuste manual)?`)) return;
     actionBusyId = client.id;
     feedback = null;
     try {
@@ -1019,8 +1082,9 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userId: client.id,
+          modality: mod,
           delta: -1,
-          serviceName: 'Estorno / ajuste manual',
+          serviceName: `Estorno / ajuste manual (${modMeta.shortLabel})`,
           note: 'Correção realizada pelo painel admin'
         })
       });
@@ -1029,9 +1093,10 @@
         feedback = { type: 'error', text: data.error || 'Não foi possível ajustar o saldo.' };
         return;
       }
+      const newBal = data.client?.modalities?.[mod]?.balance ?? data.client?.pointsBalance ?? 0;
       feedback = {
         type: 'success',
-        text: `-1 ponto ajustado em ${client.name} (saldo atual: ${data.client.pointsBalance} pts).`
+        text: `-1 ponto ajustado em ${modMeta.label} de ${client.name} (saldo atual: ${newBal} pts).`
       };
       await fetchClients();
     } finally {
@@ -1039,12 +1104,15 @@
     }
   }
 
-  async function handleRedeem(client: AdminClient) {
-    const cost = settings.pointsPerReward;
-    if (client.pointsBalance < cost) return;
+  async function handleRedeem(client: AdminClient, mod: LoyaltyModality = 'attendance') {
+    const modCfg = getModalityConfig(mod);
+    const modMeta = LOYALTY_MODALITY_META[mod];
+    const modBal = getClientModality(client, mod).balance;
+    const cost = modCfg.pointsPerReward;
+    if (modBal < cost) return;
     if (
       !confirm(
-        `Confirmar resgate do prêmio "${settings.rewardTitle}" para ${client.name}?\nSerão descontados ${cost} pontos do saldo atual.`
+        `Confirmar resgate em ${modMeta.label} ("${modCfg.rewardTitle}") para ${client.name}?\nSerão descontados ${cost} pontos deste cartão.`
       )
     ) {
       return;
@@ -1057,7 +1125,8 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           userId: client.id,
-          rewardName: settings.rewardTitle
+          modality: mod,
+          rewardName: modCfg.rewardTitle
         })
       });
       const data = await res.json();
@@ -1065,9 +1134,10 @@
         feedback = { type: 'error', text: data.error || 'Erro ao resgatar prêmio.' };
         return;
       }
+      const newBal = data.client?.modalities?.[mod]?.balance ?? data.client?.pointsBalance ?? 0;
       feedback = {
         type: 'success',
-        text: `🎉 Resgate registrado para ${client.name}! Saldo restante: ${data.client.pointsBalance} pts.`
+        text: `🎉 Resgate de ${modMeta.label} registrado para ${client.name}! Saldo restante: ${newBal} pts.`
       };
       await fetchClients();
     } finally {
@@ -1084,10 +1154,29 @@
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          pointsPerReward: Number(cfgPoints),
-          rewardTitle: cfgTitle.trim(),
-          rewardDescription: cfgDesc.trim(),
-          isActive: true
+          modalities: {
+            attendance: {
+              pointsPerReward: Number(cfgModalities.attendance.pointsPerReward),
+              defaultPointsPerAction: Number(cfgModalities.attendance.defaultPointsPerAction),
+              rewardTitle: cfgModalities.attendance.rewardTitle.trim(),
+              rewardDescription: cfgModalities.attendance.rewardDescription.trim(),
+              isActive: true
+            },
+            referral: {
+              pointsPerReward: Number(cfgModalities.referral.pointsPerReward),
+              defaultPointsPerAction: Number(cfgModalities.referral.defaultPointsPerAction),
+              rewardTitle: cfgModalities.referral.rewardTitle.trim(),
+              rewardDescription: cfgModalities.referral.rewardDescription.trim(),
+              isActive: true
+            },
+            social: {
+              pointsPerReward: Number(cfgModalities.social.pointsPerReward),
+              defaultPointsPerAction: Number(cfgModalities.social.defaultPointsPerAction),
+              rewardTitle: cfgModalities.social.rewardTitle.trim(),
+              rewardDescription: cfgModalities.social.rewardDescription.trim(),
+              isActive: true
+            }
+          }
         })
       });
       const data = await res.json();
@@ -1095,10 +1184,13 @@
         feedback = { type: 'error', text: data.error || 'Erro ao salvar configuração.' };
         return;
       }
-      settings = data.settings;
+      settings = {
+        ...data.settings,
+        modalities: normalizeModalitiesConfig(data.settings)
+      };
       feedback = {
         type: 'success',
-        text: 'Configuração do prêmio atualizada com sucesso para todas as clientes!'
+        text: 'Configurações das 3 modalidades atualizadas com sucesso para todas as clientes!'
       };
       await fetchClients();
     } finally {
@@ -1920,7 +2012,7 @@
                           class="candidate-btn"
                           onclick={() => {
                             quickTarget = cand;
-                            quickPoints = 1;
+                            quickPoints = getModalityConfig(quickModality).defaultPointsPerAction || 1;
                             feedback = null;
                           }}
                         >
@@ -1928,7 +2020,9 @@
                           <div class="cand-meta">
                             <span>{cand.phoneFormatted}</span>
                             {#if cand.kind === 'user'}
-                              <span class="cand-pill">{cand.pointsBalance}/{settings.pointsPerReward} pts</span>
+                              <span class="cand-pill">
+                                ✨{getClientModality(cand, 'attendance').balance} · 🤝{getClientModality(cand, 'referral').balance} · 📲{getClientModality(cand, 'social').balance}
+                              </span>
                             {:else}
                               <span class="cand-pill studio">📋 Cadastro do Estúdio</span>
                             {/if}
@@ -1944,7 +2038,10 @@
                     <strong>{quickTarget.name}</strong> · {quickTarget.phoneFormatted}
                     <span class="target-sub">
                       {#if quickTarget.kind === 'user'}
-                        Saldo atual: <strong>{quickTarget.pointsBalance}/{settings.pointsPerReward} pts</strong>
+                        Saldos atuais:
+                        <strong>✨ {getClientModality(quickTarget, 'attendance').balance}/{getModalityConfig('attendance').pointsPerReward}</strong> ·
+                        <strong>🤝 {getClientModality(quickTarget, 'referral').balance}/{getModalityConfig('referral').pointsPerReward}</strong> ·
+                        <strong>📲 {getClientModality(quickTarget, 'social').balance}/{getModalityConfig('social').pointsPerReward}</strong>
                       {:else}
                         Cadastro do Estúdio (0 pts — os pontos ficarão vinculados ao WhatsApp dela)
                       {/if}
@@ -1957,6 +2054,31 @@
                   >
                     Trocar cliente
                   </button>
+                </div>
+
+                <div class="field">
+                  <span class="field-label-title">Modalidade de pontuação</span>
+                  <div class="modality-selector-grid">
+                    {#each LOYALTY_MODALITY_KEYS as modKey}
+                      {@const meta = LOYALTY_MODALITY_META[modKey]}
+                      {@const mCfg = getModalityConfig(modKey)}
+                      <button
+                        type="button"
+                        class="modality-pill-btn {quickModality === modKey ? 'active' : ''}"
+                        onclick={() => {
+                          quickModality = modKey;
+                          quickPoints = mCfg.defaultPointsPerAction || 1;
+                          quickCustomName = '';
+                        }}
+                      >
+                        <span class="mod-pill-icon">{meta.icon}</span>
+                        <div>
+                          <strong>{meta.label}</strong>
+                          <small>Meta: {mCfg.pointsPerReward} pts</small>
+                        </div>
+                      </button>
+                    {/each}
+                  </div>
                 </div>
 
                 <div class="quick-fields-row">
@@ -1984,23 +2106,41 @@
                     </div>
                   </div>
 
-                  <div class="field">
-                    <label for="quick-srv">Procedimento realizado</label>
-                    <select id="quick-srv" bind:value={quickServiceId}>
-                      <option value="whatsapp-direto">Atendimento direto (WhatsApp / Estúdio)</option>
-                      {#each serviceOptions as srv}
-                        <option value={srv.id}>{srv.name}</option>
-                      {/each}
-                      <option value="outro">Outro procedimento (digitar)</option>
-                    </select>
-                  </div>
+                  {#if quickModality === 'attendance'}
+                    <div class="field">
+                      <label for="quick-srv">Procedimento realizado</label>
+                      <select id="quick-srv" bind:value={quickServiceId}>
+                        <option value="whatsapp-direto">Atendimento direto (WhatsApp / Estúdio)</option>
+                        {#each serviceOptions as srv}
+                          <option value={srv.id}>{srv.name}</option>
+                        {/each}
+                        <option value="outro">Outro procedimento (digitar)</option>
+                      </select>
+                    </div>
+                  {:else}
+                    <div class="field">
+                      <label for="quick-custom">
+                        {quickModality === 'referral'
+                          ? 'Quem foi indicada? (opcional)'
+                          : 'Rede social / @perfil (opcional)'}
+                      </label>
+                      <input
+                        id="quick-custom"
+                        type="text"
+                        bind:value={quickCustomName}
+                        placeholder={quickModality === 'referral'
+                          ? 'Ex.: Indicação da amiga Ana Clara'
+                          : 'Ex.: Marcação nos Stories do Instagram'}
+                      />
+                    </div>
+                  {/if}
                 </div>
 
-                {#if quickServiceId === 'outro'}
+                {#if quickModality === 'attendance' && quickServiceId === 'outro'}
                   <div class="field">
-                    <label for="quick-custom">Nome do procedimento</label>
+                    <label for="quick-custom-att">Nome do procedimento</label>
                     <input
-                      id="quick-custom"
+                      id="quick-custom-att"
                       type="text"
                       bind:value={quickCustomName}
                       placeholder="Ex.: Manutenção especial"
@@ -2016,13 +2156,17 @@
                       id="quick-note"
                       type="text"
                       bind:value={quickNote}
-                      placeholder="Ex.: Agendou direto pelo WhatsApp / migração cartão físico"
+                      placeholder={quickModality === 'referral'
+                        ? 'Ex.: Amiga concluiu procedimento em 21/12'
+                        : quickModality === 'social'
+                          ? 'Ex.: Postou foto e marcou @beautyroom'
+                          : 'Ex.: Agendou direto pelo WhatsApp / migração cartão físico'}
                     />
                   </div>
                   <button type="submit" class="btn-dark" disabled={quickSubmitting}>
                     {quickSubmitting
                       ? 'Lançando...'
-                      : `Lançar +${quickPoints} ponto${quickPoints === 1 ? '' : 's'}`}
+                      : `Lançar +${quickPoints} pt${quickPoints === 1 ? '' : 's'} (${LOYALTY_MODALITY_META[quickModality].shortLabel})`}
                   </button>
                 </div>
               {/if}
@@ -2063,13 +2207,15 @@
             {:else}
               <div class="client-list">
                 {#each clients as client (client.id)}
-                  {@const canRedeem = client.pointsBalance >= settings.pointsPerReward}
-                  <article class="client-card {canRedeem ? 'ready' : ''}">
+                  {@const anyReady = LOYALTY_MODALITY_KEYS.some(
+                    (k) => getClientModality(client, k).balance >= getModalityConfig(k).pointsPerReward
+                  )}
+                  <article class="client-card {anyReady ? 'ready' : ''}">
                     <div class="client-main">
                       <div class="client-info">
                         <div class="client-name-row">
                           <h3>{client.name}</h3>
-                          {#if canRedeem}
+                          {#if anyReady}
                             <span class="ready-badge">🎉 Pronta p/ resgate</span>
                           {/if}
                           {#if client.hasWebAccount === false}
@@ -2079,15 +2225,6 @@
                         <p class="client-contact">
                           {client.phoneFormatted}{#if client.email} · {client.email}{/if}
                         </p>
-                        <div class="mini-stamps">
-                          {#each Array.from({ length: settings.pointsPerReward }, (_, i) => i + 1) as n}
-                            <span class="dot {n <= client.pointsBalance ? 'on' : ''}"></span>
-                          {/each}
-                          <span class="pts-text">
-                            <strong>{client.pointsBalance}</strong> / {settings.pointsPerReward} pts
-                            · {client.rewardsRedeemed} resgate{client.rewardsRedeemed === 1 ? '' : 's'}
-                          </span>
-                        </div>
                       </div>
 
                       <div class="client-actions">
@@ -2095,28 +2232,9 @@
                           type="button"
                           class="btn-award"
                           disabled={actionBusyId === client.id}
-                          onclick={() => openAwardModal(client)}
+                          onclick={() => openAwardModal(client, 'attendance')}
                         >
                           + Pontos
-                        </button>
-
-                        <button
-                          type="button"
-                          class="btn-redeem"
-                          disabled={!canRedeem || actionBusyId === client.id}
-                          onclick={() => handleRedeem(client)}
-                        >
-                          Resgatar (-{settings.pointsPerReward})
-                        </button>
-
-                        <button
-                          type="button"
-                          class="btn-ghost"
-                          disabled={client.pointsBalance <= 0 || actionBusyId === client.id}
-                          onclick={() => handleQuickSubtract(client)}
-                          title="Remover 1 ponto (ajuste manual)"
-                        >
-                          -1
                         </button>
 
                         <button
@@ -2139,14 +2257,72 @@
                       </div>
                     </div>
 
+                    <div class="client-modalities-grid">
+                      {#each LOYALTY_MODALITY_KEYS as modKey}
+                        {@const meta = LOYALTY_MODALITY_META[modKey]}
+                        {@const mCfg = getModalityConfig(modKey)}
+                        {@const mBal = getClientModality(client, modKey)}
+                        {@const mReady = mBal.balance >= mCfg.pointsPerReward}
+                        <div class="mod-meter-card {mReady ? 'ready' : ''}">
+                          <div class="mod-meter-top">
+                            <span class="mod-meter-title">{meta.icon} {meta.shortLabel}</span>
+                            <span class="mod-meter-score">
+                              <strong>{mBal.balance}</strong>/{mCfg.pointsPerReward}
+                            </span>
+                          </div>
+                          <div class="mod-meter-bar">
+                            <div
+                              class="mod-meter-fill"
+                              style="width: {Math.min(100, Math.round((mBal.balance / Math.max(1, mCfg.pointsPerReward)) * 100))}%"
+                            ></div>
+                          </div>
+                          <div class="mod-meter-foot">
+                            <span class="mod-meter-redeems">{mBal.redeemed} resgate{mBal.redeemed === 1 ? '' : 's'}</span>
+                            <div class="mod-meter-btns">
+                              <button
+                                type="button"
+                                class="mod-mini-btn add"
+                                disabled={actionBusyId === client.id}
+                                onclick={() => openAwardModal(client, modKey)}
+                                title={`Adicionar pontos em ${meta.label}`}
+                              >
+                                +
+                              </button>
+                              <button
+                                type="button"
+                                class="mod-mini-btn"
+                                disabled={mBal.balance <= 0 || actionBusyId === client.id}
+                                onclick={() => handleQuickSubtract(client, modKey)}
+                                title={`Remover 1 ponto em ${meta.label}`}
+                              >
+                                -1
+                              </button>
+                              {#if mReady}
+                                <button
+                                  type="button"
+                                  class="mod-mini-btn redeem"
+                                  disabled={actionBusyId === client.id}
+                                  onclick={() => handleRedeem(client, modKey)}
+                                >
+                                  🎁 Resgatar
+                                </button>
+                              {/if}
+                            </div>
+                          </div>
+                        </div>
+                      {/each}
+                    </div>
+
                     {#if expandedHistoryId === client.id}
                       <div class="client-history">
                         {#if client.history.length === 0}
                           <p class="no-hist">Sem movimentações registradas ainda.</p>
                         {:else}
                           {#each client.history as h (h.id)}
+                            {@const hMeta = LOYALTY_MODALITY_META[h.modality || 'attendance']}
                             <div class="hist-row">
                               <div>
+                                <span class="hist-mod-tag">{hMeta.icon} {hMeta.shortLabel}</span>
                                 <strong>{h.serviceName}</strong>
                                 {#if h.note}
                                   <span class="hist-note"> — {h.note}</span>
@@ -2167,35 +2343,67 @@
             {/if}
           {:else}
             <form class="settings-card" onsubmit={handleSaveSettings}>
-              <h2>Regra e Prêmio do Clube Fidelidade</h2>
+              <h2>Regras e Prêmios do Clube Fidelidade (3 Modalidades)</h2>
               <p class="settings-hint">
-                Assim que definirem exatamente qual procedimento será o brinde, basta atualizar aqui — muda imediatamente no cartão de todas as clientes!
+                Cada modalidade tem sua própria meta, pontuação padrão por lançamento e prêmio exclusivo. As alterações refletem imediatamente na área da cliente (`/conta`).
               </p>
 
-              <div class="field">
-                <label for="cfg-title">Nome do prêmio (ex.: Design de Sobrancelha grátis)</label>
-                <input id="cfg-title" type="text" bind:value={cfgTitle} maxlength={100} required />
-              </div>
+              <div class="settings-modalities-list">
+                {#each LOYALTY_MODALITY_KEYS as modKey}
+                  {@const meta = LOYALTY_MODALITY_META[modKey]}
+                  <div class="settings-mod-block">
+                    <h3>{meta.icon} {meta.label}</h3>
+                    <div class="settings-mod-grid">
+                      <div class="field">
+                        <label for={`cfg-goal-${modKey}`}>Meta de pontos para o prêmio</label>
+                        <input
+                          id={`cfg-goal-${modKey}`}
+                          type="number"
+                          min={1}
+                          max={50}
+                          bind:value={cfgModalities[modKey].pointsPerReward}
+                          required
+                        />
+                      </div>
+                      <div class="field">
+                        <label for={`cfg-def-${modKey}`}>Pontos padrão por lançamento</label>
+                        <input
+                          id={`cfg-def-${modKey}`}
+                          type="number"
+                          min={1}
+                          max={20}
+                          bind:value={cfgModalities[modKey].defaultPointsPerAction}
+                          required
+                        />
+                      </div>
+                    </div>
 
-              <div class="field">
-                <label for="cfg-points">Quantos pontos para ganhar o prêmio</label>
-                <input
-                  id="cfg-points"
-                  type="number"
-                  min={3}
-                  max={30}
-                  bind:value={cfgPoints}
-                  required
-                />
-              </div>
+                    <div class="field">
+                      <label for={`cfg-title-${modKey}`}>Nome do prêmio</label>
+                      <input
+                        id={`cfg-title-${modKey}`}
+                        type="text"
+                        bind:value={cfgModalities[modKey].rewardTitle}
+                        maxlength={100}
+                        required
+                      />
+                    </div>
 
-              <div class="field">
-                <label for="cfg-desc">Descrição / regulamento exibido para a cliente</label>
-                <textarea id="cfg-desc" rows={3} bind:value={cfgDesc} maxlength={320}></textarea>
+                    <div class="field">
+                      <label for={`cfg-desc-${modKey}`}>Descrição / regulamento exibido para a cliente</label>
+                      <textarea
+                        id={`cfg-desc-${modKey}`}
+                        rows={2}
+                        bind:value={cfgModalities[modKey].rewardDescription}
+                        maxlength={320}
+                      ></textarea>
+                    </div>
+                  </div>
+                {/each}
               </div>
 
               <button type="submit" class="btn-dark" disabled={cfgSaving}>
-                {cfgSaving ? 'Salvando...' : 'Salvar configuração do prêmio'}
+                {cfgSaving ? 'Salvando...' : 'Salvar configurações das 3 modalidades'}
               </button>
             </form>
           {/if}
@@ -2215,10 +2423,33 @@
       <div class="modal-card" role="dialog" aria-modal="true" aria-label="Creditar pontos">
         <h3>Lançar pontos para {awardingClient.name}</h3>
         <p class="modal-sub">
-          Saldo atual: <strong>{awardingClient.pointsBalance}</strong> / {settings.pointsPerReward} pontos
+          Saldo em <strong>{LOYALTY_MODALITY_META[awardModality].label}</strong>:
+          <strong>{getClientModality(awardingClient, awardModality).balance}</strong> /
+          {getModalityConfig(awardModality).pointsPerReward} pontos
         </p>
 
         <form onsubmit={confirmAddPoint} class="modal-form">
+          <div class="field">
+            <span class="field-label-title">Modalidade</span>
+            <div class="modality-selector-grid compact">
+              {#each LOYALTY_MODALITY_KEYS as modKey}
+                {@const meta = LOYALTY_MODALITY_META[modKey]}
+                <button
+                  type="button"
+                  class="modality-pill-btn {awardModality === modKey ? 'active' : ''}"
+                  onclick={() => {
+                    awardModality = modKey;
+                    awardDelta = getModalityConfig(modKey).defaultPointsPerAction || 1;
+                    awardCustomName = '';
+                  }}
+                >
+                  <span>{meta.icon}</span>
+                  <strong>{meta.shortLabel}</strong>
+                </button>
+              {/each}
+            </div>
+          </div>
+
           <div class="field">
             <label for="award-qty">Quantidade de pontos</label>
             <div class="pts-picker-row">
@@ -2243,26 +2474,44 @@
             </div>
           </div>
 
-          <div class="field">
-            <label for="award-srv">Procedimento concluído</label>
-            <select id="award-srv" bind:value={awardServiceId}>
-              <option value="whatsapp-direto">Atendimento direto (WhatsApp / Estúdio)</option>
-              {#each serviceOptions as srv}
-                <option value={srv.id}>{srv.name}</option>
-              {/each}
-              <option value="outro">Outro procedimento (digitar)</option>
-            </select>
-          </div>
-
-          {#if awardServiceId === 'outro'}
+          {#if awardModality === 'attendance'}
             <div class="field">
-              <label for="award-custom">Nome do procedimento</label>
+              <label for="award-srv">Procedimento concluído</label>
+              <select id="award-srv" bind:value={awardServiceId}>
+                <option value="whatsapp-direto">Atendimento direto (WhatsApp / Estúdio)</option>
+                {#each serviceOptions as srv}
+                  <option value={srv.id}>{srv.name}</option>
+                {/each}
+                <option value="outro">Outro procedimento (digitar)</option>
+              </select>
+            </div>
+
+            {#if awardServiceId === 'outro'}
+              <div class="field">
+                <label for="award-custom">Nome do procedimento</label>
+                <input
+                  id="award-custom"
+                  type="text"
+                  bind:value={awardCustomName}
+                  placeholder="Ex.: Retoque especial"
+                  required
+                />
+              </div>
+            {/if}
+          {:else}
+            <div class="field">
+              <label for="award-custom-mod">
+                {awardModality === 'referral'
+                  ? 'Quem foi indicada? (opcional)'
+                  : 'Rede social / @perfil (opcional)'}
+              </label>
               <input
-                id="award-custom"
+                id="award-custom-mod"
                 type="text"
                 bind:value={awardCustomName}
-                placeholder="Ex.: Retoque especial"
-                required
+                placeholder={awardModality === 'referral'
+                  ? 'Ex.: Indicação da amiga Julia'
+                  : 'Ex.: Marcação no Instagram Stories'}
               />
             </div>
           {/if}
@@ -2884,6 +3133,179 @@
     padding: 3px 9px;
     border-radius: 999px;
   }
+
+  /* 3 Modalidades de Fidelidade no /admin */
+  .modality-selector-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .modality-pill-btn {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(62, 42, 32, 0.2);
+    background: #fff;
+    color: var(--espresso);
+    text-align: left;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .modality-pill-btn:hover {
+    border-color: var(--gold);
+    background: #fdf8f1;
+  }
+  .modality-pill-btn.active {
+    background: var(--espresso);
+    border-color: var(--espresso);
+    color: var(--ivory);
+  }
+  .modality-pill-btn strong {
+    display: block;
+    font-size: 12.5px;
+    line-height: 1.2;
+  }
+  .modality-pill-btn small {
+    display: block;
+    font-size: 11px;
+    opacity: 0.78;
+    margin-top: 2px;
+  }
+  .mod-pill-icon {
+    font-size: 18px;
+    line-height: 1;
+  }
+  .modality-selector-grid.compact .modality-pill-btn {
+    justify-content: center;
+    padding: 8px 10px;
+    gap: 6px;
+  }
+
+  .client-modalities-grid {
+    margin-top: 12px;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .mod-meter-card {
+    background: #faf6f0;
+    border: 1px solid rgba(62, 42, 32, 0.12);
+    border-radius: 10px;
+    padding: 10px 12px;
+    display: grid;
+    gap: 7px;
+  }
+  .mod-meter-card.ready {
+    background: #eef8f0;
+    border-color: rgba(47, 125, 71, 0.45);
+  }
+  .mod-meter-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    font-size: 12px;
+    color: var(--espresso);
+  }
+  .mod-meter-title {
+    font-weight: 600;
+  }
+  .mod-meter-bar {
+    height: 6px;
+    border-radius: 999px;
+    background: rgba(62, 42, 32, 0.1);
+    overflow: hidden;
+  }
+  .mod-meter-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, #bd965e, #8d6334);
+  }
+  .mod-meter-card.ready .mod-meter-fill {
+    background: #2f7d47;
+  }
+  .mod-meter-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .mod-meter-redeems {
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .mod-meter-btns {
+    display: inline-flex;
+    gap: 4px;
+  }
+  .mod-mini-btn {
+    border: 1px solid rgba(62, 42, 32, 0.2);
+    background: #fff;
+    color: var(--espresso);
+    border-radius: 6px;
+    padding: 3px 8px;
+    font-size: 11px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  .mod-mini-btn:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
+  .mod-mini-btn.add {
+    background: var(--espresso);
+    border-color: var(--espresso);
+    color: #fff;
+  }
+  .mod-mini-btn.redeem {
+    background: #2f7d47;
+    border-color: #2f7d47;
+    color: #fff;
+  }
+  .hist-mod-tag {
+    display: inline-block;
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: #f3e6d6;
+    color: #5c2e0e;
+    margin-right: 6px;
+  }
+
+  .settings-modalities-list {
+    display: grid;
+    gap: 16px;
+    margin: 14px 0 18px;
+  }
+  .settings-mod-block {
+    border: 1px solid rgba(62, 42, 32, 0.14);
+    border-radius: 12px;
+    padding: 16px;
+    background: #faf6f0;
+    display: grid;
+    gap: 12px;
+  }
+  .settings-mod-block h3 {
+    margin: 0;
+    font-size: 15px;
+    color: var(--espresso);
+  }
+  .settings-mod-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+  }
+
+  @media (max-width: 760px) {
+    .modality-selector-grid,
+    .client-modalities-grid,
+    .settings-mod-grid {
+      grid-template-columns: 1fr;
+    }
+  }
   .btn-wpp-sm {
     display: inline-flex;
     align-items: center;
@@ -3112,28 +3534,6 @@
     font-size: 12.5px;
     color: var(--muted);
   }
-  .mini-stamps {
-    display: flex;
-    align-items: center;
-    gap: 5px;
-    flex-wrap: wrap;
-  }
-  .dot {
-    width: 11px;
-    height: 11px;
-    border-radius: 50%;
-    border: 1px solid rgba(62, 42, 32, 0.25);
-    background: #fff;
-  }
-  .dot.on {
-    background: var(--gold);
-    border-color: var(--brown);
-  }
-  .pts-text {
-    margin-left: 8px;
-    font-size: 12px;
-    color: var(--espresso);
-  }
 
   .client-actions {
     display: flex;
@@ -3153,20 +3553,6 @@
   }
   .btn-award:hover:not(:disabled) {
     background: var(--brown);
-  }
-  .btn-redeem {
-    padding: 10px 14px;
-    border: none;
-    border-radius: 10px;
-    background: var(--gold);
-    color: #fff;
-    font-size: 12px;
-    font-weight: 700;
-    cursor: pointer;
-  }
-  .btn-redeem:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
   }
   .btn-ghost,
   .btn-ghost-sm {
