@@ -6,18 +6,22 @@
     type AnamnesisData
   } from '$lib/anamnesis';
   import SignaturePad from '$lib/components/SignaturePad.svelte';
+  import AnamnesisPhotoGrid from '$lib/components/AnamnesisPhotoGrid.svelte';
 
   let {
     value = $bindable(),
     clientName = '',
+    recordId = null,
     expanded = $bindable(false)
   }: {
     value: AnamnesisData;
     clientName?: string;
+    recordId?: string | null;
     expanded?: boolean;
   } = $props();
 
-  let activePage = $state<'page1' | 'page2'>('page1');
+  let activePage = $state<'page1' | 'page2' | 'photos'>('page1');
+  let photoCount = $state(0);
 
   function formatCpfMask(raw: string): string {
     const d = raw.replace(/\D/g, '').slice(0, 11);
@@ -79,7 +83,7 @@
       <span class="anamnesis-badge-icon">📋</span>
       <div>
         <strong>Ficha de Atendimento & Anamnese</strong>
-        <span>THAIS LEITE · Beauty Care — Avaliação, Termo, Sobrancelhas, Cílios, Lábios e Retornos</span>
+        <span>THAIS LEITE · Beauty Care — Avaliação, Termo, Sobrancelhas, Cílios, Lábios, Retornos e Fotos HD</span>
       </div>
     </div>
     <span class="anamnesis-toggle-action">
@@ -112,6 +116,15 @@
             onclick={() => (activePage = 'page2')}
           >
             2. Procedimentos & Retornos
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activePage === 'photos'}
+            class:active={activePage === 'photos'}
+            onclick={() => (activePage = 'photos')}
+          >
+            3. Fotos ({photoCount}/10)
           </button>
         </div>
       </div>
@@ -348,7 +361,7 @@
             Ir para Página 2: Sobrancelhas, Cílios, Lábios e Retornos →
           </button>
         </div>
-      {:else}
+      {:else if activePage === 'page2'}
         <!-- SOBRANCELHAS -->
         <div class="sheet-section">
           <div class="section-bar">SOBRANCELHAS</div>
@@ -540,7 +553,18 @@
 
         <div class="page-nav-hint">
           <button type="button" class="btn-next-page" onclick={() => (activePage = 'page1')}>
-            ← Voltar para Página 1: Avaliação & Termo
+            ← Voltar para Página 1
+          </button>
+          <button type="button" class="btn-next-page" onclick={() => (activePage = 'photos')}>
+            Ir para 3. Fotos dos Procedimentos ({photoCount}/10) →
+          </button>
+        </div>
+      {:else}
+        <AnamnesisPhotoGrid {recordId} onCountChange={(c) => (photoCount = c)} />
+
+        <div class="page-nav-hint">
+          <button type="button" class="btn-next-page" onclick={() => (activePage = 'page2')}>
+            ← Voltar para 2. Procedimentos & Retornos
           </button>
         </div>
       {/if}
@@ -867,7 +891,9 @@
 
   .page-nav-hint {
     display: flex;
-    justify-content: flex-end;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
   }
   .btn-next-page {
     border: 1px solid rgba(117, 60, 18, 0.35);

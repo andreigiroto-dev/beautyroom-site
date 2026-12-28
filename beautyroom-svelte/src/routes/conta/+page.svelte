@@ -72,6 +72,12 @@
     data: AnamnesisData;
     birthDate: string;
     updatedAt: string | null;
+    photos?: Array<{
+      slotIndex: number;
+      caption: string;
+      updatedAt: string | null;
+      url: string;
+    }>;
   }
 
   let loading = $state(true);
@@ -959,6 +965,7 @@
         <!-- FICHA DE ANAMNESE (SOMENTE VISUALIZAÇÃO PARA A CLIENTE) -->
         <AnamnesisViewer
           anamnesis={anamnesisPayload?.data || null}
+          photos={anamnesisPayload?.photos || []}
           clientName={user.name}
           clientPhone={user.phoneFormatted}
           birthDate={anamnesisPayload?.birthDate || ''}

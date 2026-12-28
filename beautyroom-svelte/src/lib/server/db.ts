@@ -1,4 +1,4 @@
-import { MongoClient, type Collection, type Db, type ObjectId } from 'mongodb';
+import { Binary, MongoClient, type Collection, type Db, type ObjectId } from 'mongodb';
 import type { AnamnesisData } from '$lib/anamnesis';
 import {
   DEFAULT_MODALITIES_CONFIG,
@@ -88,6 +88,18 @@ export interface ClientRecordDoc {
   services: string[];
   notes: string;
   anamnesis?: AnamnesisData;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface ClientPhotoDoc {
+  _id?: ObjectId;
+  recordId: ObjectId;
+  slotIndex: number; // 0..9 (10 fotos em HD por cliente)
+  contentType: 'image/jpeg' | 'image/png' | 'image/webp';
+  data: Binary;
+  sizeBytes: number;
+  caption: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -194,6 +206,7 @@ async function ensureIndexes(db: Db): Promise<void> {
   const records = db.collection<ClientRecordDoc>('client_records');
   const adminUsers = db.collection<AdminUserDoc>('admin_users');
   const appointments = db.collection<AppointmentDoc>('appointments');
+  const photos = db.collection<ClientPhotoDoc>('client_photos');
 
   await Promise.all([
     users.createIndex({ email: 1 }, { unique: true, name: 'uniq_user_email' }),
@@ -205,6 +218,10 @@ async function ensureIndexes(db: Db): Promise<void> {
     records.createIndex({ birthMonth: 1 }, { name: 'idx_record_birth_month' }),
     records.createIndex({ services: 1 }, { name: 'idx_record_services' }),
     adminUsers.createIndex({ username: 1 }, { unique: true, name: 'uniq_admin_username' }),
+    photos.createIndex(
+      { recordId: 1, slotIndex: 1 },
+      { unique: true, name: 'uniq_photo_record_slot' }
+    ),
     appointments.createIndex({ clientPhone: 1, startAt: -1 }, { name: 'idx_appt_phone_start' }),
     appointments.createIndex({ userId: 1, startAt: -1 }, { name: 'idx_appt_user_start' }),
     appointments.createIndex({ clientEmail: 1, startAt: -1 }, { name: 'idx_appt_email_start' }),
@@ -248,6 +265,7 @@ export async function getCollections(): Promise<{
   records: Collection<ClientRecordDoc>;
   adminUsers: Collection<AdminUserDoc>;
   appointments: Collection<AppointmentDoc>;
+  photos: Collection<ClientPhotoDoc>;
 }> {
   const db = await getDb();
   return {
@@ -257,7 +275,8 @@ export async function getCollections(): Promise<{
     settings: db.collection<LoyaltySettingsDoc>('loyalty_settings'),
     records: db.collection<ClientRecordDoc>('client_records'),
     adminUsers: db.collection<AdminUserDoc>('admin_users'),
-    appointments: db.collection<AppointmentDoc>('appointments')
+    appointments: db.collection<AppointmentDoc>('appointments'),
+    photos: db.collection<ClientPhotoDoc>('client_photos')
   };
 }
 

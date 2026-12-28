@@ -45,7 +45,7 @@ export const GET: RequestHandler = async ({ cookies, locals }) => {
     const { user, expiresAt } = sessionAuth;
     locals.authUser = { id: String(user._id), name: user.name };
 
-    const { ledger, appointments, records } = await getCollections();
+    const { ledger, appointments, records, photos } = await getCollections();
     const apptOr: Record<string, unknown>[] = [{ userId: user._id }, { clientPhone: user.phone }];
     if (user.email && !isPlaceholderEmail(user.email)) {
       apptOr.push({ clientEmail: user.email });
@@ -57,15 +57,35 @@ export const GET: RequestHandler = async ({ cookies, locals }) => {
       records.findOne({ phone: user.phone })
     ]);
 
+    const photoDocs =
+      clientRecord && clientRecord._id
+        ? await photos
+            .find({ recordId: clientRecord._id }, { projection: { data: 0 } })
+            .sort({ slotIndex: 1 })
+            .toArray()
+        : [];
+    const clientPhotos = photoDocs.map((p) => {
+      const ts = p.updatedAt?.getTime?.() || Date.now();
+      return {
+        slotIndex: p.slotIndex,
+        caption: p.caption || '',
+        updatedAt: p.updatedAt?.toISOString?.() || null,
+        url: `/api/auth/photos/${p.slotIndex}?v=${ts}`
+      };
+    });
+
     const parsedAnamnesis = clientRecord?.anamnesis
       ? sanitizeAnamnesis(clientRecord.anamnesis)
       : null;
     const clientAnamnesis =
-      clientRecord && parsedAnamnesis && hasAnamnesisContent(parsedAnamnesis)
+      clientRecord &&
+      parsedAnamnesis &&
+      (hasAnamnesisContent(parsedAnamnesis) || clientPhotos.length > 0)
         ? {
             data: parsedAnamnesis,
             birthDate: clientRecord.birthDate || '',
-            updatedAt: clientRecord.updatedAt?.toISOString?.() || null
+            updatedAt: clientRecord.updatedAt?.toISOString?.() || null,
+            photos: clientPhotos
           }
         : null;
 

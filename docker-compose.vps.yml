@@ -28,7 +28,7 @@ services:
       - NODE_ENV=production
       - HOST=0.0.0.0
       - PORT=3000
-      - BODY_SIZE_LIMIT=1M
+      - BODY_SIZE_LIMIT=10M
       - ORIGIN=https://www.beautyroom.com.br
       - PROTOCOL_HEADER=x-forwarded-proto
       - HOST_HEADER=host

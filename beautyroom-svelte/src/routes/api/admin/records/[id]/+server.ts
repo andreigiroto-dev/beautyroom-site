@@ -167,11 +167,13 @@ export const DELETE: RequestHandler = async ({ params, cookies, locals }) => {
       return json({ error: 'ID de cadastro inválido.' }, { status: 400 });
     }
 
-    const { records } = await getCollections();
-    const res = await records.deleteOne({ _id: new ObjectId(params.id) });
+    const oid = new ObjectId(params.id);
+    const { records, photos } = await getCollections();
+    const res = await records.deleteOne({ _id: oid });
     if (res.deletedCount === 0) {
       return json({ error: 'Cadastro não encontrado.' }, { status: 404 });
     }
+    await photos.deleteMany({ recordId: oid });
     registrarLog(
       'info',
       `Auditoria: ficha de cliente excluída por ${admin.username}`,

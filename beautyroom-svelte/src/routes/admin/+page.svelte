@@ -1703,6 +1703,7 @@
                 bind:value={formAnamnesis}
                 bind:expanded={anamnesisExpanded}
                 clientName={formName}
+                recordId={editingRecordId}
               />
 
               <div class="form-submit-row">
