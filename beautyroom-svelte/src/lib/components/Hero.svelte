@@ -443,12 +443,12 @@
     font-size: 8.5px;
     letter-spacing: 2.2px;
     font-weight: 700;
-    color: #1a120c;
+    color: var(--espresso);
     text-transform: uppercase;
   }
   .lash-sub {
     font-size: 10px;
-    color: #765237;
+    color: var(--brown);
     font-style: italic;
     letter-spacing: 0.3px;
   }
