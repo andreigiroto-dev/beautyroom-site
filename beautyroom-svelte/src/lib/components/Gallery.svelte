@@ -77,14 +77,14 @@
 {/if}
 
 <style>
-  .gallery-section { background: var(--sand); padding: 90px 0; }
-  .gallery-heading { margin-bottom: 40px; }
-  .gallery-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
-  .gallery-item { position: relative; overflow: hidden; display: block; background: #c5ae96; min-height: 270px; border-radius: 2px; border: none; padding: 0; cursor: pointer; text-align: left; }
-  .gallery-item.gallery-tall { grid-row: span 2; min-height: 554px; }
-  .gallery-item img { display: block; width: 100%; height: 100%; min-height: 270px; object-fit: cover; transition: transform .6s cubic-bezier(.2,.8,.2,1); }
-  .gallery-item.gallery-tall img { min-height: 554px; }
-  .gallery-item::after { content:""; position:absolute; inset:40% 0 0; background:linear-gradient(transparent,rgba(35,24,18,.75)); opacity:.9; }
+  .gallery-section { background: var(--sand); padding: 72px 0; }
+  .gallery-section .section-wrap { max-width: 1120px; margin: 0 auto; padding-top: 0; padding-bottom: 0; }
+  .gallery-heading { margin-bottom: 32px; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+  .gallery-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
+  .gallery-item { position: relative; overflow: hidden; display: block; background: var(--ivory); height: 245px; border-radius: 10px; border: 1px solid var(--line); padding: 0; cursor: pointer; text-align: left; }
+  .gallery-item.gallery-tall { grid-row: span 2; height: 504px; }
+  .gallery-item img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: center 30%; transition: transform .6s cubic-bezier(.2,.8,.2,1); }
+  .gallery-item::after { content:""; position:absolute; inset:45% 0 0; background:linear-gradient(transparent,rgba(24,16,12,.78)); opacity:.9; pointer-events: none; }
   .gallery-item:hover img { transform: scale(1.04); }
   .gallery-item > span { position:absolute; z-index:1; bottom:16px; left:18px; right:18px; color:white; font-size:10px; letter-spacing:1.5px; }
   .gallery-item > span b { display:block; font-weight:600; margin-top:5px; font-size:9px; letter-spacing: 2px; }
@@ -104,6 +104,7 @@
 
   @media (max-width: 800px) {
     .gallery-grid { grid-template-columns: 1fr; }
-    .gallery-item.gallery-tall { grid-row: auto; min-height: 290px; }
+    .gallery-item,
+    .gallery-item.gallery-tall { grid-row: auto; height: 260px; }
   }
 </style>

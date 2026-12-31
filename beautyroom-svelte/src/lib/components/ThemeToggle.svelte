@@ -1,71 +1,117 @@
 <script lang="ts">
   import { Moon, Sun } from 'lucide-svelte';
   import { themeState } from '$lib/theme.svelte';
-
-  let { compact = false }: { compact?: boolean } = $props();
 </script>
 
 <button
   type="button"
-  class="theme-toggle-btn {compact ? 'compact' : ''}"
+  role="switch"
+  aria-checked={themeState.isDark}
+  class="theme-switch {themeState.isDark ? 'is-dark' : ''}"
   onclick={() => themeState.toggle()}
-  aria-label={themeState.isDark ? 'Mudar para tema claro' : 'Mudar para tema escuro'}
-  title={themeState.isDark ? 'Mudar para tema claro' : 'Mudar para tema escuro'}
+  aria-label={themeState.isDark ? 'Desativar tema escuro (ir para tema claro)' : 'Ativar tema escuro'}
+  title={themeState.isDark ? 'Tema escuro ativado — clique para tema claro' : 'Tema claro ativado — clique para tema escuro'}
 >
-  <span class="theme-icon" aria-hidden="true">
+  <span class="switch-track-icons" aria-hidden="true">
+    <span class="track-sun"><Sun size={12} /></span>
+    <span class="track-moon"><Moon size={12} /></span>
+  </span>
+  <span class="switch-thumb" aria-hidden="true">
     {#if themeState.isDark}
-      <Sun size={15} />
+      <Moon size={13} />
     {:else}
-      <Moon size={15} />
+      <Sun size={13} />
     {/if}
   </span>
-  {#if !compact}
-    <span class="theme-label">{themeState.isDark ? 'Claro' : 'Escuro'}</span>
-  {/if}
 </button>
 
 <style>
-  .theme-toggle-btn {
+  .theme-switch {
+    position: relative;
     display: inline-flex;
     align-items: center;
-    justify-content: center;
-    gap: 6px;
-    height: 36px;
-    padding: 0 12px;
+    width: 56px;
+    height: 30px;
+    padding: 3px;
     border-radius: 999px;
-    border: 1px solid var(--line);
-    background: var(--ivory);
-    color: var(--espresso);
-    font-family: inherit;
-    font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.4px;
+    border: 1.5px solid rgba(189, 150, 94, 0.55);
+    background: var(--sand);
     cursor: pointer;
     flex-shrink: 0;
-    transition: all 0.2s ease;
+    box-shadow: inset 0 1px 3px rgba(62, 42, 32, 0.14);
+    transition:
+      background 0.35s ease,
+      border-color 0.35s ease,
+      box-shadow 0.35s ease;
   }
-  .theme-toggle-btn.compact {
-    width: 36px;
-    padding: 0;
-  }
-  .theme-toggle-btn:hover {
+
+  .theme-switch:hover {
     border-color: var(--gold);
-    color: var(--gold);
-    transform: translateY(-1px);
   }
-  .theme-icon {
-    display: inline-flex;
+
+  .theme-switch.is-dark {
+    background: linear-gradient(135deg, #bd965e 0%, #9e7640 100%);
+    border-color: rgba(255, 250, 244, 0.3);
+    box-shadow:
+      inset 0 1px 3px rgba(22, 17, 14, 0.25),
+      0 4px 14px rgba(189, 150, 94, 0.35);
+  }
+
+  .switch-track-icons {
+    position: absolute;
+    inset: 0;
+    display: flex;
     align-items: center;
-    justify-content: center;
-    color: var(--gold);
+    justify-content: space-between;
+    padding: 0 7px;
+    pointer-events: none;
   }
-  @media (max-width: 1100px) {
-    .theme-label {
-      display: none;
-    }
-    .theme-toggle-btn {
-      width: 36px;
-      padding: 0;
-    }
+
+  .track-sun {
+    display: inline-flex;
+    color: var(--brown);
+    opacity: 0.45;
+    transition: opacity 0.3s ease;
+  }
+
+  .track-moon {
+    display: inline-flex;
+    color: var(--brown);
+    opacity: 0.65;
+    transition: opacity 0.3s ease;
+  }
+
+  .theme-switch.is-dark .track-sun {
+    color: #fffaf4;
+    opacity: 0.8;
+  }
+
+  .theme-switch.is-dark .track-moon {
+    opacity: 0.25;
+  }
+
+  .switch-thumb {
+    position: relative;
+    z-index: 2;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #fffaf4;
+    color: #9e7640;
+    display: grid;
+    place-content: center;
+    box-shadow: 0 2px 6px rgba(34, 21, 14, 0.28);
+    transform: translateX(0);
+    transition:
+      transform 0.35s cubic-bezier(0.34, 1.45, 0.64, 1),
+      background 0.3s ease,
+      color 0.3s ease;
+  }
+
+  .theme-switch.is-dark .switch-thumb {
+    transform: translateX(26px);
+    background: #211914;
+    color: #e6cfa8;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.45);
   }
 </style>

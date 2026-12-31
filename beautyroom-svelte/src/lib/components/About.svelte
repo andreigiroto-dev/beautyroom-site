@@ -271,6 +271,10 @@
     min-height: 270px;
     border: 0;
     display: block;
+    transition: filter 0.3s ease;
+  }
+  :global([data-theme="dark"]) .location-map iframe {
+    filter: invert(92%) hue-rotate(180deg) brightness(92%) contrast(92%) sepia(14%);
   }
 
   @media (max-width: 860px) {
