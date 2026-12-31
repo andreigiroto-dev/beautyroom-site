@@ -2563,6 +2563,7 @@
   .cal-nav button {
     background: none;
     border: 1px solid var(--line);
+    color: var(--espresso);
     width: 28px;
     height: 28px;
     border-radius: 4px;
@@ -2594,12 +2595,13 @@
     border-color: var(--gold);
   }
   .cal-day.selected {
-    background: var(--espresso);
-    color: white;
+    background: var(--btn-dark-bg);
+    color: var(--btn-dark-text);
     font-weight: 700;
   }
   .cal-day:disabled {
-    color: #ccc;
+    color: var(--muted);
+    opacity: 0.35;
     cursor: not-allowed;
   }
 
