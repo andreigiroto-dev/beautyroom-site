@@ -574,16 +574,16 @@
 
 <style>
   .anamnesis-wrap {
-    border: 1px solid rgba(117, 60, 18, 0.28);
+    border: 1px solid var(--line);
     border-radius: 14px;
-    background: #fffcf7;
+    background: var(--surface-card);
     overflow: hidden;
   }
 
   .anamnesis-toggle {
     width: 100%;
     border: none;
-    background: linear-gradient(135deg, #f8efe4 0%, #fffaf2 100%);
+    background: var(--surface-soft);
     padding: 15px 18px;
     display: flex;
     align-items: center;
@@ -594,7 +594,7 @@
     transition: background 0.15s;
   }
   .anamnesis-toggle:hover {
-    background: #f3e6d6;
+    background: var(--sand);
   }
   .anamnesis-toggle-left {
     display: flex;
@@ -608,7 +608,7 @@
   .anamnesis-toggle-left strong {
     display: block;
     font-size: 14.5px;
-    color: #5c2e0e;
+    color: var(--espresso);
   }
   .anamnesis-toggle-left span {
     display: block;
@@ -619,7 +619,7 @@
   .anamnesis-toggle-action {
     font-size: 12px;
     font-weight: 600;
-    color: #753c12;
+    color: var(--gold);
     white-space: nowrap;
   }
 
@@ -678,9 +678,9 @@
   }
 
   .sheet-section {
-    border: 1px solid rgba(117, 60, 18, 0.2);
+    border: 1px solid var(--line);
     border-radius: 10px;
-    background: #fff;
+    background: var(--surface-card);
     overflow: hidden;
   }
   .section-bar {
@@ -726,9 +726,9 @@
   .qual-input {
     width: 100%;
     padding: 9px 11px;
-    border: 1px solid rgba(62, 42, 32, 0.22);
+    border: 1px solid var(--line);
     border-radius: 8px;
-    background: #fff;
+    background: var(--surface-input);
     font-family: inherit;
     font-size: 13px;
     color: var(--ink, #2b1d16);
@@ -752,7 +752,7 @@
     gap: 12px;
     padding: 8px 10px;
     border-radius: 8px;
-    background: #faf6f0;
+    background: var(--surface-soft);
   }
   .eval-row-expand {
     flex-direction: column;
@@ -779,8 +779,8 @@
     flex-shrink: 0;
   }
   .yn-btn {
-    border: 1px solid rgba(62, 42, 32, 0.22);
-    background: #fff;
+    border: 1px solid var(--line);
+    background: var(--surface-card);
     color: var(--espresso, #3e2a20);
     border-radius: 7px;
     padding: 5px 12px;
@@ -815,17 +815,17 @@
     gap: 7px;
     padding: 7px 12px;
     border-radius: 999px;
-    border: 1px solid rgba(62, 42, 32, 0.2);
-    background: #fff;
+    border: 1px solid var(--line);
+    background: var(--surface-card);
     font-size: 12.5px;
     color: var(--espresso, #3e2a20);
     cursor: pointer;
     user-select: none;
   }
   .chip-check.checked {
-    background: #f3e4d2;
-    border-color: #753c12;
-    color: #5c2e0e;
+    background: var(--sand);
+    border-color: var(--gold);
+    color: var(--espresso);
     font-weight: 600;
   }
   .chip-check input {
@@ -838,8 +838,8 @@
     margin: 0;
     padding: 12px 14px;
     border-radius: 8px;
-    background: #faf6f0;
-    border-left: 3px solid #753c12;
+    background: var(--surface-soft);
+    border-left: 3px solid var(--gold);
     font-size: 12.5px;
     line-height: 1.55;
     color: var(--espresso, #3e2a20);
@@ -850,17 +850,17 @@
     gap: 9px;
     padding: 10px 12px;
     border-radius: 8px;
-    border: 1px solid rgba(62, 42, 32, 0.2);
-    background: #fff;
+    border: 1px solid var(--line);
+    background: var(--surface-card);
     font-size: 13px;
     font-weight: 600;
     color: var(--espresso, #3e2a20);
     cursor: pointer;
   }
   .consent-check.checked {
-    background: #edf7ef;
+    background: rgba(47, 125, 71, 0.16);
     border-color: #2f7d47;
-    color: #1f5c33;
+    color: var(--espresso);
   }
   .consent-check input {
     width: auto;
@@ -871,7 +871,7 @@
   .tech-row {
     padding: 11px 12px;
     border-radius: 8px;
-    background: #faf6f0;
+    background: var(--surface-soft);
     display: grid;
     gap: 10px;
   }
@@ -880,7 +880,7 @@
     align-items: center;
     gap: 8px;
     font-size: 13px;
-    color: #5c2e0e;
+    color: var(--espresso);
     cursor: pointer;
   }
   .tech-check input {
@@ -896,9 +896,9 @@
     flex-wrap: wrap;
   }
   .btn-next-page {
-    border: 1px solid rgba(117, 60, 18, 0.35);
-    background: #fff;
-    color: #753c12;
+    border: 1px solid var(--line);
+    background: var(--surface-card);
+    color: var(--espresso);
     border-radius: 8px;
     padding: 8px 14px;
     font-size: 12.5px;
@@ -906,7 +906,7 @@
     cursor: pointer;
   }
   .btn-next-page:hover {
-    background: #f5eadc;
+    background: var(--sand);
   }
 
   @media (max-width: 720px) {

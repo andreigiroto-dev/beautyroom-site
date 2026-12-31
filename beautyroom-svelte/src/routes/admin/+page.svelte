@@ -7,6 +7,7 @@
     type AnamnesisData
   } from '$lib/anamnesis';
   import AnamnesisEditor from '$lib/components/AnamnesisEditor.svelte';
+  import ThemeToggle from '$lib/components/ThemeToggle.svelte';
   import {
     DEFAULT_MODALITIES_CONFIG,
     LOYALTY_MODALITY_KEYS,
@@ -1224,6 +1225,7 @@
     </a>
 
     <div class="header-right">
+      <ThemeToggle />
       <a href="/conta" class="link-subtle">Área da Cliente</a>
       {#if authenticated}
         {#if currentAdmin}
@@ -2715,7 +2717,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: rgba(248, 243, 236, 0.96);
+    background: var(--header-bg);
     border-bottom: 1px solid var(--line);
     position: sticky;
     top: 0;
@@ -2796,9 +2798,9 @@
   .filter-selects select {
     width: 100%;
     padding: 11px 13px;
-    border: 1px solid rgba(62, 42, 32, 0.2);
+    border: 1px solid var(--line);
     border-radius: 10px;
-    background: #fff;
+    background: var(--surface-input);
     font-family: inherit;
     font-size: 14px;
     color: var(--ink);
@@ -3126,9 +3128,9 @@
     border-radius: 999px;
   }
   .anamnesis-filled-badge {
-    background: #f3e4d2;
-    color: #5c2e0e;
-    border: 1px solid rgba(117, 60, 18, 0.35);
+    background: var(--sand);
+    color: var(--espresso);
+    border: 1px solid var(--line);
     font-size: 11px;
     font-weight: 600;
     padding: 3px 9px;
@@ -3147,8 +3149,8 @@
     gap: 10px;
     padding: 10px 12px;
     border-radius: 10px;
-    border: 1px solid rgba(62, 42, 32, 0.2);
-    background: #fff;
+    border: 1px solid var(--line);
+    background: var(--surface-card);
     color: var(--espresso);
     text-align: left;
     cursor: pointer;
@@ -3156,12 +3158,12 @@
   }
   .modality-pill-btn:hover {
     border-color: var(--gold);
-    background: #fdf8f1;
+    background: var(--surface-soft);
   }
   .modality-pill-btn.active {
-    background: var(--espresso);
-    border-color: var(--espresso);
-    color: var(--ivory);
+    background: var(--btn-dark-bg);
+    border-color: var(--btn-dark-bg);
+    color: var(--btn-dark-text);
   }
   .modality-pill-btn strong {
     display: block;
@@ -3191,16 +3193,16 @@
     gap: 10px;
   }
   .mod-meter-card {
-    background: #faf6f0;
-    border: 1px solid rgba(62, 42, 32, 0.12);
+    background: var(--surface-soft);
+    border: 1px solid var(--line);
     border-radius: 10px;
     padding: 10px 12px;
     display: grid;
     gap: 7px;
   }
   .mod-meter-card.ready {
-    background: #eef8f0;
-    border-color: rgba(47, 125, 71, 0.45);
+    background: rgba(47, 125, 71, 0.14);
+    border-color: rgba(47, 125, 71, 0.5);
   }
   .mod-meter-top {
     display: flex;
@@ -3242,8 +3244,8 @@
     gap: 4px;
   }
   .mod-mini-btn {
-    border: 1px solid rgba(62, 42, 32, 0.2);
-    background: #fff;
+    border: 1px solid var(--line);
+    background: var(--surface-card);
     color: var(--espresso);
     border-radius: 6px;
     padding: 3px 8px;
@@ -3256,9 +3258,9 @@
     cursor: not-allowed;
   }
   .mod-mini-btn.add {
-    background: var(--espresso);
-    border-color: var(--espresso);
-    color: #fff;
+    background: var(--btn-dark-bg);
+    border-color: var(--btn-dark-bg);
+    color: var(--btn-dark-text);
   }
   .mod-mini-btn.redeem {
     background: #2f7d47;
@@ -3271,8 +3273,8 @@
     font-weight: 600;
     padding: 2px 7px;
     border-radius: 999px;
-    background: #f3e6d6;
-    color: #5c2e0e;
+    background: var(--sand);
+    color: var(--espresso);
     margin-right: 6px;
   }
 
@@ -3282,10 +3284,10 @@
     margin: 14px 0 18px;
   }
   .settings-mod-block {
-    border: 1px solid rgba(62, 42, 32, 0.14);
+    border: 1px solid var(--line);
     border-radius: 12px;
     padding: 16px;
-    background: #faf6f0;
+    background: var(--surface-soft);
     display: grid;
     gap: 12px;
   }

@@ -412,11 +412,11 @@
 
 <style>
   .anamnesis-viewer-card {
-    background: #fffcf7;
-    border: 1px solid rgba(117, 60, 18, 0.22);
+    background: var(--surface-card);
+    border: 1px solid var(--line);
     border-radius: 18px;
     padding: 22px;
-    box-shadow: 0 8px 24px rgba(62, 42, 32, 0.05);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.08);
   }
 
   .viewer-header {
@@ -431,7 +431,7 @@
     font-size: 10px;
     font-weight: 700;
     letter-spacing: 1.8px;
-    color: #753c12;
+    color: var(--gold);
     margin-bottom: 4px;
   }
   .viewer-header h3 {
@@ -456,9 +456,9 @@
     font-weight: 600;
     padding: 5px 10px;
     border-radius: 999px;
-    background: #f3e6d6;
-    color: #5c2e0e;
-    border: 1px solid rgba(117, 60, 18, 0.25);
+    background: var(--sand);
+    color: var(--espresso);
+    border: 1px solid var(--line);
   }
   .viewer-toggle-btn {
     border: 1px solid #753c12;
@@ -479,8 +479,8 @@
     margin-top: 14px;
     padding: 16px;
     border-radius: 12px;
-    background: #faf5ee;
-    border: 1px dashed rgba(117, 60, 18, 0.25);
+    background: var(--surface-soft);
+    border: 1px dashed var(--line);
   }
   .viewer-empty p {
     margin: 0 0 4px;
@@ -500,9 +500,9 @@
   }
 
   .v-section {
-    border: 1px solid rgba(117, 60, 18, 0.18);
+    border: 1px solid var(--line);
     border-radius: 12px;
-    background: #fff;
+    background: var(--surface-card);
     overflow: hidden;
   }
   .v-bar {
@@ -555,7 +555,7 @@
     gap: 12px;
     padding: 7px 10px;
     border-radius: 8px;
-    background: #faf6f0;
+    background: var(--surface-soft);
     font-size: 13px;
     color: var(--espresso, #3e2a20);
   }
@@ -574,8 +574,8 @@
     font-weight: 600;
     padding: 4px 10px;
     border-radius: 999px;
-    background: #f3e4d2;
-    color: #5c2e0e;
+    background: var(--sand);
+    color: var(--espresso);
   }
 
   .v-tech-item {
@@ -583,18 +583,18 @@
     gap: 3px;
     padding: 9px 11px;
     border-radius: 8px;
-    background: #faf6f0;
+    background: var(--surface-soft);
     font-size: 13px;
     color: var(--espresso, #3e2a20);
   }
   .v-tech-item strong {
-    color: #5c2e0e;
+    color: var(--gold);
   }
 
   .v-note-box {
     padding: 10px 12px;
     border-radius: 8px;
-    background: #faf6f0;
+    background: var(--surface-soft);
     display: grid;
     gap: 4px;
   }
@@ -610,8 +610,8 @@
     margin: 0;
     padding: 10px 12px;
     border-radius: 8px;
-    background: #faf6f0;
-    border-left: 3px solid #753c12;
+    background: var(--surface-soft);
+    border-left: 3px solid var(--gold);
     font-size: 12.5px;
     line-height: 1.55;
     color: var(--espresso, #3e2a20);

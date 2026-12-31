@@ -1,4 +1,6 @@
 <script lang="ts">
+  import ThemeToggle from '$lib/components/ThemeToggle.svelte';
+
   interface NavUser {
     name: string;
     pointsBalance: number;
@@ -65,21 +67,30 @@
     </a>
   </nav>
 
-  <!-- [STATUS ATENDIMENTO: ATENDENDO HOJE COM PULSO VIVO] -->
-  <div class="header-status-pill" title="Atendimento com hora marcada em Mauá, SP">
-    <span class="status-pulse-dot">
-      <span class="pulse-ring"></span>
-      <span class="pulse-core"></span>
-    </span>
-    <div class="status-pill-text">
-      <span class="status-title">Atendendo Hoje</span>
-      <span class="status-sub"><span class="status-pin">📍</span> Mauá · São Paulo</span>
+  <div class="header-right-tools">
+    <ThemeToggle />
+
+    <!-- [STATUS ATENDIMENTO: ATENDENDO HOJE COM PULSO VIVO] -->
+    <div class="header-status-pill" title="Atendimento com hora marcada em Mauá, SP">
+      <span class="status-pulse-dot">
+        <span class="pulse-ring"></span>
+        <span class="pulse-core"></span>
+      </span>
+      <div class="status-pill-text">
+        <span class="status-title">Atendendo Hoje</span>
+        <span class="status-sub"><span class="status-pin">📍</span> Mauá · São Paulo</span>
+      </div>
     </div>
+    <!-- [FIM STATUS ATENDIMENTO] -->
   </div>
-  <!-- [FIM STATUS ATENDIMENTO] -->
 </header>
 
 <style>
+  .header-right-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+  }
   .nav-loyalty-pill {
     position: relative;
     display: inline-flex;

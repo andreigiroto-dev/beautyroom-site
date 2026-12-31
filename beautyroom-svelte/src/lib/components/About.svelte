@@ -232,16 +232,17 @@
   }
 
   .loc-btn-maps {
-    background: var(--espresso);
-    color: var(--ivory);
+    background: var(--btn-dark-bg);
+    color: var(--btn-dark-text);
   }
   .loc-btn-maps:hover {
-    background: var(--brown);
+    background: var(--btn-dark-hover);
   }
 
   .loc-btn-uber {
     background: #141414;
     color: #ffffff;
+    border-color: rgba(216, 189, 145, 0.25);
   }
   .loc-btn-uber:hover {
     background: #2c2c2c;
@@ -250,11 +251,11 @@
   .loc-btn-copy {
     background: var(--ivory);
     color: var(--espresso);
-    border-color: rgba(62, 42, 32, 0.22);
+    border-color: var(--line);
   }
   .loc-btn-copy:hover {
     border-color: var(--gold);
-    background: #ffffff;
+    background: var(--sand);
   }
 
   .location-map {

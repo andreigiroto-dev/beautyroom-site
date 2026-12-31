@@ -431,9 +431,9 @@
 
 <style>
   .photos-section {
-    border: 1px solid rgba(117, 60, 18, 0.2);
+    border: 1px solid var(--line);
     border-radius: 10px;
-    background: #fff;
+    background: var(--surface-card);
     overflow: hidden;
   }
   .section-bar {
@@ -453,14 +453,14 @@
   .photos-locked-box {
     padding: 18px;
     border-radius: 10px;
-    background: #faf5ee;
-    border: 1px dashed rgba(117, 60, 18, 0.35);
+    background: var(--surface-soft);
+    border: 1px dashed var(--line);
     text-align: center;
   }
   .photos-locked-box strong {
     display: block;
     font-size: 14px;
-    color: #5c2e0e;
+    color: var(--espresso);
     margin-bottom: 4px;
   }
   .photos-locked-box p {
@@ -480,14 +480,14 @@
     padding: 14px 16px;
     border-radius: 10px;
     border: 2px dashed rgba(189, 150, 94, 0.55);
-    background: #fdf9f3;
+    background: var(--surface-soft);
     cursor: pointer;
     transition: all 0.15s;
   }
   .bulk-dropzone:hover,
   .bulk-dropzone.drag-over {
-    border-color: #753c12;
-    background: #f5eadb;
+    border-color: var(--gold);
+    background: var(--sand);
   }
   .bulk-icon {
     font-size: 24px;
@@ -496,7 +496,7 @@
   .bulk-dropzone strong {
     display: block;
     font-size: 13px;
-    color: #5c2e0e;
+    color: var(--espresso);
   }
   .bulk-dropzone span {
     display: block;
@@ -536,9 +536,9 @@
   }
 
   .photo-slot {
-    border: 1.5px dashed rgba(117, 60, 18, 0.28);
+    border: 1.5px dashed var(--line);
     border-radius: 12px;
-    background: #fffcf7;
+    background: var(--surface-soft);
     padding: 10px;
     display: grid;
     gap: 8px;
@@ -546,13 +546,13 @@
   }
   .photo-slot.filled {
     border-style: solid;
-    border-color: rgba(117, 60, 18, 0.22);
-    background: #fff;
+    border-color: var(--line);
+    background: var(--surface-card);
   }
   .photo-slot.drag-over {
-    border-color: #753c12;
+    border-color: var(--gold);
     border-style: solid;
-    background: #f5eadb;
+    background: var(--sand);
     transform: scale(1.01);
   }
 
@@ -562,7 +562,7 @@
     justify-content: space-between;
     font-size: 11.5px;
     font-weight: 700;
-    color: #5c2e0e;
+    color: var(--espresso);
   }
   .slot-size {
     font-weight: 500;
@@ -573,7 +573,7 @@
   .slot-drop-area {
     height: 150px;
     border-radius: 8px;
-    background: #faf5ee;
+    background: var(--cream);
     display: flex;
     flex-direction: column;
     align-items: center;
@@ -582,10 +582,10 @@
     text-align: center;
     cursor: pointer;
     padding: 10px;
-    color: #5c2e0e;
+    color: var(--espresso);
   }
   .slot-drop-area:hover {
-    background: #f3e8da;
+    background: var(--sand);
   }
   .slot-drop-area.busy {
     cursor: wait;
@@ -637,12 +637,12 @@
   .slot-caption-input {
     width: 100%;
     padding: 7px 9px;
-    border: 1px solid rgba(62, 42, 32, 0.2);
+    border: 1px solid var(--line);
     border-radius: 7px;
     font-family: inherit;
     font-size: 12px;
     color: var(--ink, #2b1d16);
-    background: #fff;
+    background: var(--surface-input);
   }
   .slot-caption-input:focus {
     outline: none;
@@ -661,12 +661,12 @@
     font-size: 11.5px;
     font-weight: 600;
     cursor: pointer;
-    border: 1px solid rgba(62, 42, 32, 0.22);
-    background: #fff;
+    border: 1px solid var(--line);
+    background: var(--surface-card);
     color: var(--espresso, #3e2a20);
   }
   .slot-btn.replace:hover {
-    background: #f5ece2;
+    background: var(--sand);
   }
   .slot-btn.remove {
     color: #9b2626;

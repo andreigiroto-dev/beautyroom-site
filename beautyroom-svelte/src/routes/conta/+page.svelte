@@ -3,6 +3,7 @@
   import { Eye, EyeOff } from 'lucide-svelte';
   import type { AnamnesisData } from '$lib/anamnesis';
   import AnamnesisViewer from '$lib/components/AnamnesisViewer.svelte';
+  import ThemeToggle from '$lib/components/ThemeToggle.svelte';
   import {
     DEFAULT_MODALITIES_CONFIG,
     LOYALTY_MODALITY_KEYS,
@@ -420,6 +421,7 @@
     </a>
 
     <div class="sub-header-actions">
+      <ThemeToggle />
       <a href="/" class="back-link">← Voltar ao site</a>
       {#if user}
         <button type="button" class="logout-btn" onclick={handleLogout}>Sair</button>
@@ -1028,7 +1030,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    background: rgba(248, 243, 236, 0.95);
+    background: var(--header-bg);
     border-bottom: 1px solid var(--line);
     position: sticky;
     top: 0;
@@ -1065,7 +1067,7 @@
   }
   .logout-btn:hover {
     border-color: var(--gold);
-    background: #fff;
+    background: var(--sand);
   }
 
   .account-container {
@@ -1225,7 +1227,7 @@
     padding: 12px 14px;
     border: 1px solid rgba(62, 42, 32, 0.18);
     border-radius: 10px;
-    background: #fff;
+    background: var(--surface-input);
     font-size: 14px;
     font-family: inherit;
     color: var(--ink);
@@ -1274,8 +1276,8 @@
     gap: 10px;
   }
   .mod-tab-btn {
-    border: 1px solid rgba(62, 42, 32, 0.16);
-    background: #fffcf7;
+    border: 1px solid var(--line);
+    background: var(--surface-card);
     color: var(--espresso);
     border-radius: 14px;
     padding: 13px 15px;
@@ -1287,17 +1289,17 @@
   }
   .mod-tab-btn:hover {
     border-color: var(--gold);
-    background: #fff8ee;
+    background: var(--surface-soft);
   }
   .mod-tab-btn.active {
-    background: var(--espresso);
-    border-color: var(--espresso);
-    color: var(--ivory);
-    box-shadow: 0 8px 20px rgba(62, 42, 32, 0.18);
+    background: var(--btn-dark-bg);
+    border-color: var(--btn-dark-bg);
+    color: var(--btn-dark-text);
+    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.18);
   }
   .mod-tab-btn.ready:not(.active) {
-    border-color: rgba(47, 125, 71, 0.5);
-    background: #f0faf2;
+    border-color: rgba(47, 125, 71, 0.55);
+    background: rgba(47, 125, 71, 0.12);
   }
   .mod-tab-top {
     display: flex;
@@ -1317,8 +1319,8 @@
     font-weight: 600;
     padding: 2px 8px;
     border-radius: 999px;
-    background: #f3e6d6;
-    color: #5c2e0e;
+    background: var(--sand);
+    color: var(--espresso);
     margin-right: 6px;
     vertical-align: middle;
   }
@@ -1492,11 +1494,11 @@
   /* Cartão Fidelidade */
   .loyalty-card {
     background: linear-gradient(145deg, #3a261c 0%, #55392a 60%, #3e2a20 100%);
-    color: var(--ivory);
+    color: #fffaf4;
     border-radius: 24px;
     padding: clamp(22px, 3.5vw, 34px);
     border: 1px solid rgba(216, 189, 145, 0.4);
-    box-shadow: 0 22px 50px rgba(62, 42, 32, 0.22);
+    box-shadow: 0 22px 50px rgba(0, 0, 0, 0.28);
     margin-bottom: 30px;
   }
   .loyalty-card-header {
@@ -1511,7 +1513,7 @@
     display: block;
     font-size: 10px;
     letter-spacing: 2.6px;
-    color: var(--gold-light);
+    color: #d8bd91;
     font-weight: 700;
     margin-bottom: 6px;
   }
@@ -1532,7 +1534,7 @@
     padding: 8px 16px;
     border-radius: 999px;
     font-size: 12.5px;
-    color: var(--gold-light);
+    color: #d8bd91;
   }
 
   .progress-track {

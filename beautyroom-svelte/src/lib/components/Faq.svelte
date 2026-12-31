@@ -52,7 +52,7 @@
   .faq { background: var(--ivory); }
   .faq-list { max-width: 820px; margin: 30px auto 0; display: flex; flex-direction: column; gap: 14px; }
   .faq-item { border: 1px solid var(--line); background: var(--cream); border-radius: 4px; overflow: hidden; transition: border-color .25s, background .25s; }
-  .faq-item.open { background: #fff; border-color: var(--gold-light); }
+  .faq-item.open { background: var(--surface-card); border-color: var(--gold-light); }
   .faq-question { width: 100%; display: flex; justify-content: space-between; align-items: center; padding: 20px 24px; cursor: pointer; border: 0; background: none; font-weight: 600; font-size: 13.5px; color: var(--espresso); text-align: left; }
   .faq-icon { font-size: 20px; color: var(--gold); font-weight: 300; }
   .faq-answer { padding: 0 24px 22px; color: var(--muted); font-size: 12.5px; line-height: 1.9; }

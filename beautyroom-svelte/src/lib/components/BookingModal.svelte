@@ -2030,7 +2030,7 @@
     padding: 0 34px 0 36px;
     border-radius: 999px;
     border: 1px solid rgba(189, 150, 94, 0.35);
-    background: #ffffff;
+    background: var(--surface-input);
     color: var(--espresso);
     font-family: inherit;
     font-size: 12px;
@@ -2071,7 +2071,7 @@
     padding: 28px 18px;
     border-radius: 14px;
     border: 1px dashed rgba(189, 150, 94, 0.45);
-    background: rgba(255, 255, 255, 0.7);
+    background: var(--surface-soft);
     color: var(--muted);
     font-size: 12.5px;
   }
@@ -2119,11 +2119,7 @@
   }
 
   .category-block {
-    background: linear-gradient(
-      145deg,
-      #ffffff 0%,
-      rgba(255, 252, 248, 0.95) 100%
-    );
+    background: var(--surface-card);
     border: 1px solid rgba(189, 150, 94, 0.22);
     border-radius: 14px;
     overflow: hidden;
@@ -2170,7 +2166,7 @@
   }
 
   .category-float-btn:hover {
-    background: rgba(248, 243, 236, 0.5);
+    background: var(--surface-soft);
   }
 
   .cat-btn-left {
@@ -2343,7 +2339,7 @@
   }
 
   .item-card-inner {
-    background: #ffffff;
+    background: var(--surface-card);
     border: 1px solid rgba(62, 42, 32, 0.1);
     border-radius: 10px;
     padding: 15px;
@@ -2556,7 +2552,7 @@
     margin-bottom: 20px;
   }
   .cal-box {
-    background: #fff;
+    background: var(--surface-card);
     border: 1px solid var(--line);
     border-radius: 8px;
     padding: 16px;
@@ -2613,7 +2609,7 @@
   }
 
   .slots-box {
-    background: #fff;
+    background: var(--surface-card);
     border: 1px solid var(--line);
     border-radius: 8px;
     padding: 16px;
@@ -2748,7 +2744,7 @@
   }
   .slot-btn.slot-occupied,
   .slot-btn:disabled {
-    background: #f1ede6 !important;
+    background: var(--sand) !important;
     border-color: rgba(62, 42, 32, 0.08) !important;
     cursor: not-allowed !important;
     opacity: 0.55;
@@ -2890,7 +2886,7 @@
   }
 
   .resumo-box {
-    background: #fff;
+    background: var(--surface-card);
     border: 1px solid var(--line);
     border-radius: 8px;
     padding: 16px;
@@ -2973,7 +2969,7 @@
     margin: 0 auto 16px;
   }
   .card-view {
-    background: #fff;
+    background: var(--surface-card);
     border: 1px solid var(--line);
     border-radius: 8px;
     padding: 20px;

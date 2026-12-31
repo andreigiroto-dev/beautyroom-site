@@ -39,7 +39,7 @@
   .section-heading h2 { font: 500 clamp(32px,3.8vw,50px)/1.12 "Playfair Display",serif; color: var(--espresso); margin-top: 15px; }
   .section-heading > p { max-width: 320px; color: var(--muted); font-size: 12px; line-height: 2; margin-bottom: 4px; }
   .service-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); border: 1px solid var(--line); background: var(--ivory); }
-  .service-card { min-height: 290px; padding: 28px; position: relative; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: rgba(255,250,244,.42); transition: background .25s, transform .2s; display: flex; flex-direction: column; }
+  .service-card { min-height: 290px; padding: 28px; position: relative; border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); background: var(--surface-soft); transition: background .25s, transform .2s; display: flex; flex-direction: column; }
   .service-card:hover,.service-featured { background: var(--ivory); }
   .service-number { font-size: 9px; color: var(--gold); letter-spacing: 2px; }
   .service-symbol { font: 35px "Playfair Display",serif; color: var(--gold); margin: 20px 0 14px; }

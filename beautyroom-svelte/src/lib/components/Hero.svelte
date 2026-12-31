@@ -255,7 +255,7 @@
   .hero-duo-main::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to right, transparent 65%, rgba(248,243,236,.55) 100%); pointer-events: none; z-index: 2; }
   .hero-duo-portfolio::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to left, transparent 65%, rgba(248,243,236,.55) 100%); pointer-events: none; z-index: 2; }
 
-  .hero-duo-badge { position: absolute; bottom: 16px; left: 16px; z-index: 4; display: inline-flex; align-items: center; gap: 7px; background: rgba(255,250,244,.93); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--gold-light); color: var(--espresso); font-size: 8px; letter-spacing: 2px; font-weight: 600; padding: 6px 10px; pointer-events: none; }
+  .hero-duo-badge { position: absolute; bottom: 16px; left: 16px; z-index: 4; display: inline-flex; align-items: center; gap: 7px; background: var(--pill-bg); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border: 1px solid var(--gold-light); color: var(--espresso); font-size: 8px; letter-spacing: 2px; font-weight: 600; padding: 6px 10px; pointer-events: none; }
   .hero-duo-badge span { color: var(--gold); font-size: 9px; }
   .hero-duo-badge-portfolio { left: auto; right: 16px; }
 
@@ -367,7 +367,7 @@
     align-items: center;
     gap: 12px;
     padding: 10px 18px 10px 14px;
-    background: rgba(255, 252, 248, 0.95);
+    background: var(--pill-bg);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
     border: 1px solid rgba(189, 150, 94, 0.45);
