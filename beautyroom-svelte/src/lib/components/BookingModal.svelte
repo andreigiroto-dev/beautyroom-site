@@ -1956,8 +1956,8 @@
     place-content: center;
   }
   .step-node.active .step-num {
-    background: var(--espresso);
-    color: var(--ivory);
+    background: var(--btn-dark-bg);
+    color: var(--btn-dark-text);
     border: 1px solid var(--gold);
   }
   .step-node.completed .step-num {
@@ -2147,9 +2147,9 @@
   .category-block.expanded {
     border-color: rgba(189, 150, 94, 0.55);
     box-shadow:
-      0 12px 36px rgba(62, 42, 32, 0.09),
+      0 12px 36px rgba(0, 0, 0, 0.16),
       0 3px 10px rgba(189, 150, 94, 0.14);
-    background: #ffffff;
+    background: var(--surface-card);
   }
 
   .category-float-btn {
@@ -2181,7 +2181,7 @@
     border-radius: 50%;
     background: radial-gradient(
       circle at 30% 30%,
-      #ffffff 0%,
+      var(--surface-card) 0%,
       var(--ivory) 70%,
       var(--sand) 100%
     );
@@ -2189,9 +2189,7 @@
     display: grid;
     place-content: center;
     font-size: 21px;
-    box-shadow:
-      0 4px 14px rgba(189, 150, 94, 0.18),
-      inset 0 1px 2px #fff;
+    box-shadow: 0 4px 14px rgba(189, 150, 94, 0.18);
     flex-shrink: 0;
     transition:
       transform 0.3s cubic-bezier(0.16, 1, 0.3, 1),
@@ -2277,9 +2275,9 @@
   .combo-block {
     background: linear-gradient(
       135deg,
-      #ffffff 0%,
-      rgba(255, 250, 244, 0.95) 50%,
-      rgba(248, 243, 236, 0.9) 100%
+      var(--surface-card) 0%,
+      var(--ivory) 60%,
+      var(--sand) 100%
     );
     border: 1.5px dashed var(--gold);
   }
@@ -2318,12 +2316,8 @@
 
   /* Painel Expansível de Serviços (Fluido com Fundo Suave) */
   .category-items-panel {
-    border-top: 1px solid rgba(189, 150, 94, 0.15);
-    background: linear-gradient(
-      to bottom,
-      rgba(248, 243, 236, 0.5) 0%,
-      rgba(255, 252, 248, 0.8) 100%
-    );
+    border-top: 1px solid rgba(189, 150, 94, 0.18);
+    background: var(--surface-soft);
     padding: 18px 22px;
   }
 
@@ -2360,7 +2354,7 @@
   .service-item-card.selected .item-card-inner {
     border-color: var(--gold);
     box-shadow: 0 6px 20px rgba(189, 150, 94, 0.25);
-    background: #fffdfa;
+    background: var(--sand);
   }
 
   .item-card-header {
@@ -2475,14 +2469,15 @@
 
   .item-sinal {
     font-size: 9.5px;
-    background: var(--espresso);
-    color: var(--ivory);
-    padding: 2px 6px;
-    border-radius: 3px;
+    background: rgba(189, 150, 94, 0.16);
+    color: var(--espresso);
+    border: 1px solid rgba(189, 150, 94, 0.35);
+    padding: 2px 7px;
+    border-radius: 4px;
   }
 
   .item-sinal b {
-    color: var(--gold-light);
+    color: var(--gold);
   }
 
   .selected-summary-indicator {
@@ -2717,7 +2712,7 @@
   }
   .slot-btn:hover:not(:disabled) {
     border-color: var(--gold);
-    background: #fff;
+    background: var(--surface-card);
     transform: translateY(-1px);
   }
   .slot-start {
@@ -2731,16 +2726,16 @@
     opacity: 0.85;
   }
   .slot-btn.active {
-    background: var(--espresso);
-    border-color: var(--espresso);
-    box-shadow: 0 4px 12px rgba(62, 42, 32, 0.2);
+    background: var(--btn-dark-bg);
+    border-color: var(--btn-dark-bg);
+    box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25);
   }
   .slot-btn.active .slot-start {
-    color: var(--gold-light);
+    color: var(--btn-dark-text);
   }
   .slot-btn.active .slot-range {
-    color: #fff;
-    opacity: 0.9;
+    color: var(--btn-dark-text);
+    opacity: 0.88;
   }
   .slot-btn.slot-occupied,
   .slot-btn:disabled {
@@ -2841,7 +2836,8 @@
     border-radius: 6px;
     font-family: inherit;
     font-size: 13px;
-    background: #fff;
+    background: var(--surface-input);
+    color: var(--ink);
   }
   .sinal-box {
     display: flex;
@@ -2876,7 +2872,7 @@
   }
   .payment-tab.active {
     border-color: var(--gold);
-    background: #fff;
+    background: var(--surface-card);
     color: var(--gold);
     box-shadow: 0 4px 14px rgba(189, 150, 94, 0.16);
   }
@@ -2943,8 +2939,8 @@
   }
   .copiacola-row button {
     padding: 8px 16px;
-    background: var(--espresso);
-    color: white;
+    background: var(--btn-dark-bg);
+    color: var(--btn-dark-text);
     border: none;
     border-radius: 4px;
     cursor: pointer;
@@ -3067,17 +3063,18 @@
     color: var(--espresso);
   }
   .btn-next {
-    background: var(--espresso);
-    color: white;
+    background: var(--btn-dark-bg);
+    color: var(--btn-dark-text);
     border: none;
   }
   .btn-next:disabled {
-    opacity: 0.5;
+    opacity: 0.45;
     cursor: not-allowed;
   }
   .btn-close {
     background: none;
     border: 1px solid var(--line);
+    color: var(--espresso);
   }
   .loyalty-step-note {
     margin: 0 0 16px;
@@ -3090,9 +3087,9 @@
     color: var(--espresso);
   }
   .loyalty-step-note.logged {
-    background: rgba(37, 148, 84, 0.08);
-    border-color: rgba(37, 148, 84, 0.28);
-    color: #1f5c37;
+    background: rgba(37, 148, 84, 0.14);
+    border-color: rgba(37, 148, 84, 0.35);
+    color: var(--espresso);
   }
   .loyalty-step-note a {
     color: var(--brown);

@@ -1,15 +1,15 @@
 <!doctype html>
-<html lang="pt-BR" data-theme="dark">
+<html lang="pt-BR" data-theme="light">
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1" />
 		<meta name="description" content="Beauty Room — extensão de cílios e design de sobrancelhas em Mauá, SP. Beleza pensada para valorizar o seu olhar de forma única." />
-		<meta name="theme-color" content="#16110e" />
+		<meta name="theme-color" content="#f8f3ec" />
 		<script>
 			(function () {
 				try {
 					var t = localStorage.getItem('br_theme');
-					var mode = t === 'light' || t === 'dark' ? t : 'dark';
+					var mode = t === 'light' || t === 'dark' ? t : 'light';
 					document.documentElement.dataset.theme = mode;
 					document.documentElement.style.colorScheme = mode;
 					var m = document.querySelector('meta[name="theme-color"]');

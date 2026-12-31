@@ -15,7 +15,7 @@ function readInitialTheme(): ThemeMode {
       // Ignora bloqueio de storage
     }
   }
-  return 'dark';
+  return 'light';
 }
 
 function applyThemeToDom(mode: ThemeMode) {
